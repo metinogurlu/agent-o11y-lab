@@ -1,0 +1,563 @@
+{
+  "uid": "aol-sessions-overview",
+  "title": "Sessions overview",
+  "description": "Claude Code sessions from OTel metrics, events and traces in ClickHouse. Inspired by community dashboard 25255 (PromQL), rebuilt in SQL.",
+  "tags": [
+    "agent-o11y-lab"
+  ],
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "30s",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timepicker": {},
+  "templating": {
+    "list": [
+      {
+        "name": "profile",
+        "label": "profile",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "query": "SELECT DISTINCT ResourceAttributes['profile'] FROM otel.otel_metrics_sum WHERE MetricName = 'claude_code.session.count' AND $__timeFilter(TimeUnix) ORDER BY 1",
+        "definition": "SELECT DISTINCT ResourceAttributes['profile'] FROM otel.otel_metrics_sum WHERE MetricName = 'claude_code.session.count' AND $__timeFilter(TimeUnix) ORDER BY 1",
+        "refresh": 2,
+        "sort": 1,
+        "multi": false,
+        "includeAll": true,
+        "current": {
+          "text": "All",
+          "value": "__all__"
+        },
+        "allValue": "__all__"
+      },
+      {
+        "name": "variant",
+        "label": "variant",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "query": "SELECT DISTINCT ResourceAttributes['variant.id'] FROM otel.otel_metrics_sum WHERE MetricName = 'claude_code.session.count' AND $__timeFilter(TimeUnix) ORDER BY 1",
+        "definition": "SELECT DISTINCT ResourceAttributes['variant.id'] FROM otel.otel_metrics_sum WHERE MetricName = 'claude_code.session.count' AND $__timeFilter(TimeUnix) ORDER BY 1",
+        "refresh": 2,
+        "sort": 1,
+        "multi": false,
+        "includeAll": true,
+        "current": {
+          "text": "All",
+          "value": "__all__"
+        },
+        "allValue": "__all__"
+      },
+      {
+        "name": "session",
+        "label": "session",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "query": "SELECT Attributes['session.id'] AS s FROM otel.otel_metrics_sum WHERE MetricName = 'claude_code.session.count' AND $__timeFilter(TimeUnix) GROUP BY s ORDER BY min(TimeUnix) DESC LIMIT 200",
+        "definition": "SELECT Attributes['session.id'] AS s FROM otel.otel_metrics_sum WHERE MetricName = 'claude_code.session.count' AND $__timeFilter(TimeUnix) GROUP BY s ORDER BY min(TimeUnix) DESC LIMIT 200",
+        "refresh": 2,
+        "sort": 1,
+        "multi": false,
+        "includeAll": true,
+        "current": {
+          "text": "All",
+          "value": "__all__"
+        },
+        "allValue": "__all__"
+      }
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Sessions",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT sum(Value) AS sessions FROM otel.otel_metrics_sum\nWHERE MetricName = 'claude_code.session.count' AND $__timeFilter(TimeUnix)\n  AND ('${profile}' = '__all__' OR ResourceAttributes['profile'] = '${profile}')\n  AND ('${variant}' = '__all__' OR ResourceAttributes['variant.id'] = '${variant}')\n  AND ('${session}' = '__all__' OR Attributes['session.id'] = '${session}')",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Sessions over time",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 4,
+        "y": 0,
+        "w": 10,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT\n    toStartOfInterval(TimeUnix, INTERVAL $__interval_s SECOND) AS t,\n    Attributes[''] AS grp,\n    sum(Value) AS total\nFROM otel.otel_metrics_sum\nWHERE MetricName = 'claude_code.session.count'\n  AND AggregationTemporality = 1\n  AND TimeUnix >= $__fromTime AND TimeUnix <= $__toTime\n  AND (replace('${profile}', '__all__', '') = '' OR ResourceAttributes['profile'] = replace('${profile}', '__all__', ''))\n  AND (replace('${variant}', '__all__', '') = '' OR ResourceAttributes['variant.id'] = replace('${variant}', '__all__', ''))\n  AND (replace('${session}', '__all__', '') = '' OR Attributes['session.id'] = replace('${session}', '__all__', ''))\nGROUP BY t, grp\nORDER BY t, grp",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "spanNulls": true,
+            "showPoints": "always",
+            "pointSize": 4
+          }
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Tokens by type (input / output / cacheRead / cacheCreation)",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 14,
+        "y": 0,
+        "w": 10,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT\n    toStartOfInterval(TimeUnix, INTERVAL $__interval_s SECOND) AS t,\n    Attributes['type'] AS grp,\n    sum(Value) AS total\nFROM otel.otel_metrics_sum\nWHERE MetricName = 'claude_code.token.usage'\n  AND AggregationTemporality = 1\n  AND TimeUnix >= $__fromTime AND TimeUnix <= $__toTime\n  AND (replace('${profile}', '__all__', '') = '' OR ResourceAttributes['profile'] = replace('${profile}', '__all__', ''))\n  AND (replace('${variant}', '__all__', '') = '' OR ResourceAttributes['variant.id'] = replace('${variant}', '__all__', ''))\n  AND (replace('${session}', '__all__', '') = '' OR Attributes['session.id'] = replace('${session}', '__all__', ''))\nGROUP BY t, grp\nORDER BY t, grp",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "spanNulls": true,
+            "showPoints": "always",
+            "pointSize": 4
+          }
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Tokens (range total)",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT sum(Value) AS tokens FROM otel.otel_metrics_sum\nWHERE MetricName = 'claude_code.token.usage' AND $__timeFilter(TimeUnix)\n  AND ('${profile}' = '__all__' OR ResourceAttributes['profile'] = '${profile}')\n  AND ('${variant}' = '__all__' OR ResourceAttributes['variant.id'] = '${variant}')\n  AND ('${session}' = '__all__' OR Attributes['session.id'] = '${session}')",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Cost by model - Claude Code estimate at Anthropic rates, not billing for non-Anthropic models",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT\n    toStartOfInterval(TimeUnix, INTERVAL $__interval_s SECOND) AS t,\n    Attributes['model'] AS grp,\n    sum(Value) AS total\nFROM otel.otel_metrics_sum\nWHERE MetricName = 'claude_code.cost.usage'\n  AND AggregationTemporality = 1\n  AND TimeUnix >= $__fromTime AND TimeUnix <= $__toTime\n  AND (replace('${profile}', '__all__', '') = '' OR ResourceAttributes['profile'] = replace('${profile}', '__all__', ''))\n  AND (replace('${variant}', '__all__', '') = '' OR ResourceAttributes['variant.id'] = replace('${variant}', '__all__', ''))\n  AND (replace('${session}', '__all__', '') = '' OR Attributes['session.id'] = replace('${session}', '__all__', ''))\nGROUP BY t, grp\nORDER BY t, grp",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "custom": {
+            "spanNulls": true,
+            "showPoints": "always",
+            "pointSize": 4
+          }
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "claude_code.cost.usage: Claude Code multiplies token counts by Anthropic list prices. For a local model (profile=lab) it is a relative number only; it is not what anything cost. Real Anthropic spend: see profile=direct."
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Active time (seconds per bucket)",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT\n    toStartOfInterval(TimeUnix, INTERVAL $__interval_s SECOND) AS t,\n    Attributes['type'] AS grp,\n    sum(Value) AS total\nFROM otel.otel_metrics_sum\nWHERE MetricName = 'claude_code.active_time.total'\n  AND AggregationTemporality = 1\n  AND TimeUnix >= $__fromTime AND TimeUnix <= $__toTime\n  AND (replace('${profile}', '__all__', '') = '' OR ResourceAttributes['profile'] = replace('${profile}', '__all__', ''))\n  AND (replace('${variant}', '__all__', '') = '' OR ResourceAttributes['variant.id'] = replace('${variant}', '__all__', ''))\n  AND (replace('${session}', '__all__', '') = '' OR Attributes['session.id'] = replace('${session}', '__all__', ''))\nGROUP BY t, grp\nORDER BY t, grp",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "spanNulls": true,
+            "showPoints": "always",
+            "pointSize": 4
+          }
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Tool decisions (by decision and tool)",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT $__timeInterval(Timestamp) AS t,\n  concat(LogAttributes['decision'], ' / ', LogAttributes['tool_name']) AS series,\n  count() AS n\nFROM otel.otel_logs\nWHERE ServiceName = 'claude-code' AND Body = 'claude_code.tool_decision' AND $__timeFilter(Timestamp)\n  AND ('${profile}' = '__all__' OR ResourceAttributes['profile'] = '${profile}')\n  AND ('${variant}' = '__all__' OR ResourceAttributes['variant.id'] = '${variant}')\n  AND ('${session}' = '__all__' OR LogAttributes['session.id'] = '${session}')\nGROUP BY t, series ORDER BY t, series",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "spanNulls": true,
+            "showPoints": "always",
+            "pointSize": 4
+          }
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "type": "table",
+      "title": "Tool results (success rate, duration)",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 16,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT LogAttributes['tool_name'] AS tool,\n  count() AS calls,\n  round(100 * countIf(LogAttributes['success'] = 'true') / count(), 1) AS success_pct,\n  round(avg(toFloat64OrZero(LogAttributes['duration_ms']))) AS avg_ms,\n  round(max(toFloat64OrZero(LogAttributes['duration_ms']))) AS max_ms\nFROM otel.otel_logs\nWHERE ServiceName = 'claude-code' AND Body = 'claude_code.tool_result' AND $__timeFilter(Timestamp)\n  AND ('${profile}' = '__all__' OR ResourceAttributes['profile'] = '${profile}')\n  AND ('${variant}' = '__all__' OR ResourceAttributes['variant.id'] = '${variant}')\n  AND ('${session}' = '__all__' OR LogAttributes['session.id'] = '${session}')\nGROUP BY tool ORDER BY calls DESC",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "API errors (api_error events; empty = none happened)",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 16,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT $__timeInterval(Timestamp) AS t,\n  LogAttributes['status_code'] AS series,\n  count() AS n\nFROM otel.otel_logs\nWHERE ServiceName = 'claude-code' AND Body = 'claude_code.api_error' AND $__timeFilter(Timestamp)\n  AND ('${profile}' = '__all__' OR ResourceAttributes['profile'] = '${profile}')\n  AND ('${variant}' = '__all__' OR ResourceAttributes['variant.id'] = '${variant}')\n  AND ('${session}' = '__all__' OR LogAttributes['session.id'] = '${session}')\nGROUP BY t, series ORDER BY t, series",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "spanNulls": true,
+            "showPoints": "always",
+            "pointSize": 4
+          }
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "API request latency: avg TTFT and duration (ms)",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT $__timeInterval(Timestamp) AS t,\n  avg(toFloat64OrZero(LogAttributes['ttft_ms'])) AS ttft_ms,\n  avg(toFloat64OrZero(LogAttributes['duration_ms'])) AS duration_ms\nFROM otel.otel_logs\nWHERE ServiceName = 'claude-code' AND Body = 'claude_code.api_request' AND $__timeFilter(Timestamp)\n  AND ('${profile}' = '__all__' OR ResourceAttributes['profile'] = '${profile}')\n  AND ('${variant}' = '__all__' OR ResourceAttributes['variant.id'] = '${variant}')\n  AND ('${session}' = '__all__' OR LogAttributes['session.id'] = '${session}')\nGROUP BY t ORDER BY t",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "custom": {
+            "spanNulls": true,
+            "showPoints": "always",
+            "pointSize": 4
+          }
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 11,
+      "type": "table",
+      "title": "Per session (click the session id to filter the dashboard)",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT Attributes['session.id'] AS session_id,\n  any(ResourceAttributes['profile']) AS profile,\n  any(ResourceAttributes['variant.id']) AS variant,\n  min(TimeUnix) AS first_seen,\n  sumIf(Value, MetricName = 'claude_code.token.usage' AND Attributes['type'] = 'input') AS input_tokens,\n  sumIf(Value, MetricName = 'claude_code.token.usage' AND Attributes['type'] = 'output') AS output_tokens,\n  sumIf(Value, MetricName = 'claude_code.token.usage' AND Attributes['type'] = 'cacheRead') AS cache_read,\n  round(sumIf(Value, MetricName = 'claude_code.cost.usage'), 4) AS est_cost_usd,\n  round(sumIf(Value, MetricName = 'claude_code.active_time.total'), 1) AS active_s\nFROM otel.otel_metrics_sum\nWHERE ServiceName = 'claude-code' AND $__timeFilter(TimeUnix)\n  AND ('${profile}' = '__all__' OR ResourceAttributes['profile'] = '${profile}')\n  AND ('${variant}' = '__all__' OR ResourceAttributes['variant.id'] = '${variant}')\n  AND ('${session}' = '__all__' OR Attributes['session.id'] = '${session}')\nGROUP BY session_id ORDER BY first_seen DESC LIMIT 200",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "session_id"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Filter by this session",
+                    "url": "/d/aol-sessions-overview?var-session=${__value.raw}&${__url_time_range}&var-profile=${profile}&var-variant=${variant}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {}
+    },
+    {
+      "id": 12,
+      "type": "table",
+      "title": "Trace spans per session",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 41,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT SpanAttributes['session.id'] AS session_id,\n  any(ResourceAttributes['profile']) AS profile,\n  any(ResourceAttributes['variant.id']) AS variant,\n  min(Timestamp) AS first_span,\n  count() AS spans,\n  uniqExact(TraceId) AS traces,\n  countIf(SpanName = 'claude_code.llm_request') AS llm_requests,\n  countIf(SpanName = 'claude_code.tool') AS tool_calls,\n  round(sumIf(Duration, SpanName = 'claude_code.llm_request') / 1e9, 2) AS llm_s\nFROM otel.otel_traces\nWHERE ServiceName = 'claude-code' AND $__timeFilter(Timestamp)\n  AND ('${profile}' = '__all__' OR ResourceAttributes['profile'] = '${profile}')\n  AND ('${variant}' = '__all__' OR ResourceAttributes['variant.id'] = '${variant}')\n  AND ('${session}' = '__all__' OR SpanAttributes['session.id'] = '${session}')\nGROUP BY session_id ORDER BY first_span DESC LIMIT 200",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {},
+      "description": "Needs CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1 and OTEL_TRACES_EXPORTER=otlp (set by the profiles)."
+    }
+  ]
+}

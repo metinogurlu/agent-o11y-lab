@@ -212,3 +212,100 @@ scripts/verify-session.sh latest
 Expected: one row per query with `profile=direct`, `variant.id` (`unset`, or the id of
 `variants/claude-direct.yaml` if you ran `eval "$(aol variant env variants/claude-direct.yaml)"`
 first), and `claude_code.token.usage` with Anthropic model names.
+
+## Dashboards
+
+Two dashboards are provisioned into the Grafana folder "Agent O11y Lab" from
+`deploy/compose/grafana/dashboards/`: **Sessions overview** (`aol-sessions-overview`) and **vLLM serving**
+(`aol-vllm-serving`). Both use the `clickhouse` datasource, the Grafana time picker (`$__timeFilter`,
+`$__fromTime`, `$__interval_s`) and are pure SQL: there is no Prometheus and no PromQL. The community
+Claude Code dashboard 25255 is PromQL and was used as a reference for the panel list only.
+
+| Dashboard | Variables | Panels |
+|---|---|---|
+| Sessions overview | `profile`, `variant`, `session` (All = no filter) | sessions (total and over time), tokens by type (`input`, `output`, `cacheRead`, `cacheCreation`), cost, active time, tool decisions, tool results (success rate, duration), API errors, request latency (TTFT, duration from `api_request` events), per-session table, spans-per-session table |
+| vLLM serving | `model_name` | scrape `up`, TTFT p50/p95/p99, inter-token latency p50/p95/p99, end-to-end latency, queue time, running and waiting requests, KV cache usage, prefix-cache hit rate, prompt and generation tokens per second, preemptions, finished requests by reason |
+
+Notes:
+
+- The cost panel is titled "Claude Code estimate at Anthropic rates, not billing for non-Anthropic
+  models". On the `lab` profile the number is a relative size of the work, not money. Real Anthropic
+  spend only appears for the `direct` profile.
+- The per-session table links each `session_id` to the same dashboard with `var-session` set, which
+  filters every panel to that session.
+- Source of each panel: metrics (`otel_metrics_sum`) for sessions, tokens, cost, active time; events
+  (`otel_logs`, `Body = 'claude_code.<event>'`) for tool decisions and results, API errors and latency;
+  traces (`otel_traces`) for spans per session; vLLM scrape (gauge, sum, histogram tables) for serving.
+- The dashboard JSON is generated: edit `scripts/build-dashboards.py` (or a snippet), run
+  `make dashboards`, commit the JSON. A test fails if the committed JSON is stale.
+- `make check-dashboards` (`scripts/check-dashboards.py`) sends every panel and variable query through
+  Grafana's `/api/ds/query`, asserts there is no error and prints row counts. Screenshots:
+  [`docs/img/sessions-overview.png`](img/sessions-overview.png) and
+  [`docs/img/vllm-serving.png`](img/vllm-serving.png) (lab profile, 35B model, one `aol bench serve`
+  run and two `telemetry-lab.sh` sessions).
+- If Grafana was started before `deploy/compose/grafana/dashboards/` had content, the bind mount can
+  look empty inside the container (seen on Docker Desktop). Recreate it:
+  `docker compose -f deploy/compose/docker-compose.yml --env-file deploy/compose/.env up -d --force-recreate grafana`.
+
+### SQL snippets: PromQL math in ClickHouse
+
+`deploy/compose/clickhouse/snippets/` holds parameterised queries (`{name:Type}` ClickHouse query
+parameters; each file's header lists them). The dashboards embed these same files with the
+parameters replaced by Grafana macros, and `tests/test_sql_snippets.py` runs them against fixture rows
+in a throwaway ClickHouse container (the pinned compose image, no published port, always removed;
+marked `docker`, skipped when Docker is unavailable).
+
+| PromQL | Snippet | Notes |
+|---|---|---|
+| `increase()` / `rate()` of a counter | `rate_from_cumulative_sum.sql` | per-series delta with `lagInFrame`, reset-safe; also accepts delta rows |
+| `histogram_quantile(q, increase(..._bucket[step]))` | `quantile_from_histogram.sql` | per-bucket array deltas, summed per time bucket and across series, linear interpolation like PromQL |
+| Claude Code counters (delta) | `delta_sum_by_bucket.sql` | plain `sum(Value)` per bucket with profile/variant/session filters |
+
+Run one by hand, for example the 95th percentile of TTFT over the last hour:
+
+```sh
+docker exec -i aol-clickhouse-1 clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" \
+  --param_metric=vllm:time_to_first_token_seconds --param_model='' --param_q=0.95 \
+  --param_from="$(date -u -v-1H '+%F %T')" --param_to="$(date -u '+%F %T')" --param_step=60 \
+  < deploy/compose/clickhouse/snippets/quantile_from_histogram.sql
+```
+
+### PromQL to SQL notes
+
+- **Series**: a Prometheus series is one distinct label set; here it is the `Attributes` map
+  (`toString(Attributes)` as the window partition key).
+- **rate / increase**: with cumulative counters, `increase` per time bucket is the sum of
+  `Value - previous Value` per series. Bucket width is the Grafana interval, so `rate = increase / step`.
+  No extrapolation at window edges (PromQL extrapolates); the first sample of a series counts 0, and one
+  extra lookback of at least 60 s before the range supplies the baseline.
+- **Counter reset**: a drop in `Value` (vLLM restart) means the counter restarted from 0, so the new
+  value is taken as the increase. `StartTimeUnix` cannot be used: the Prometheus receiver leaves it at
+  1970-01-01.
+- **Quantile**: OTel `BucketCounts` are per-bucket counts (not cumulative like Prometheus `le`), one
+  longer than `ExplicitBounds` (+Inf bucket). Reset detection uses `Count`. A rank that falls in the
+  +Inf bucket returns the highest finite bound, as PromQL does. Buckets without observations give NaN
+  (gap in the graph).
+- **Delta vs cumulative**: Claude Code sends delta sums (`AggregationTemporality = 1`), use `sum(Value)`;
+  the vLLM scrape is cumulative (`= 2`), use the snippets. The rate and quantile snippets branch on
+  `AggregationTemporality`, so they also work if a source switches temporality.
+- **`*_created` noise**: the Prometheus client exposes `<name>_created` series and they land in
+  `otel_metrics_gauge`. Dashboards select by exact `MetricName`, so they never appear; ad hoc queries
+  over the gauge table should add `MetricName NOT LIKE '%\_created'`.
+- **Sparse data**: vLLM is scraped every 15 s, so short Grafana intervals leave empty buckets; panels
+  connect points across gaps.
+
+Q3 (beta traces) and Q4 (which vLLM metrics exist) are answered: see [Q3](#q3-do-beta-traces-work)
+above and the vLLM metric list in [serving.md](serving.md#observability-findings).
+
+### Known gaps
+
+- The API errors panel is empty unless Claude Code emits `claude_code.api_error` events; none occurred
+  in the lab sessions, so it has only been checked to execute, not against real error rows.
+- Preemptions and queue length are zero in the lab sessions (single user); the panels execute but only
+  show flat lines.
+- The `direct` profile has not been run (subscription), so the dashboards were not checked against
+  Anthropic model names or real costs.
+- The per-session table uses `claude_code.*` metrics only; sessions whose metrics were not exported
+  (process killed before the first export) will not appear there.
+- Quantiles merge all series of a metric with the same bounds; several engines (`engine` label) are
+  merged, not shown separately.
