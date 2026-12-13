@@ -34,6 +34,8 @@ TELEMETRY = [
     "OTEL_EXPORTER_OTLP_ENDPOINT",
     "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE",
     "OTEL_METRIC_EXPORT_INTERVAL",
+    "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA",
+    "OTEL_TRACES_EXPORTER",
     "OTEL_RESOURCE_ATTRIBUTES",
     *CONTENT_FLAGS,
 ]
@@ -95,6 +97,8 @@ def test_telemetry_on_in_both_profiles(script, profile):
     assert got["OTEL_EXPORTER_OTLP_ENDPOINT"] == "http://localhost:4317"
     assert got["OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE"] == "delta"
     assert got["OTEL_METRIC_EXPORT_INTERVAL"] == "10000"
+    assert got["CLAUDE_CODE_ENHANCED_TELEMETRY_BETA"] == "1"
+    assert got["OTEL_TRACES_EXPORTER"] == "otlp"
     assert got["OTEL_RESOURCE_ATTRIBUTES"] == f"variant.id=unset,profile={profile}"
 
 
