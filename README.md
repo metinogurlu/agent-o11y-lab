@@ -6,7 +6,7 @@ A model-agnostic lab for running coding agents (Claude Code and others) against 
 
 ## Quickstart
 
-`cp deploy/compose/.env.example deploy/compose/.env`, set the passwords, then `make up` (telemetry stack; see [docs/telemetry.md](docs/telemetry.md)).
+`cp deploy/compose/.env.example deploy/compose/.env`, set the passwords, then `make up` (telemetry stack and LiteLLM gateway; see [docs/telemetry.md](docs/telemetry.md) and [docs/gateway.md](docs/gateway.md)).
 
 ## License
 

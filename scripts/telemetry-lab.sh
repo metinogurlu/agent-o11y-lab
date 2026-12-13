@@ -24,8 +24,8 @@ set +a
 
 [[ "$ANTHROPIC_BASE_URL" =~ ^http://(localhost|127\.0\.0\.1)(:[0-9]+)?$ ]] ||
   { echo "refusing: $ANTHROPIC_BASE_URL is not local" >&2; exit 1; }
-curl -fsS "$ANTHROPIC_BASE_URL/v1/models" | jq -r '.data[].id' | grep -Fxq "$model" ||
-  { echo "no server with $model at $ANTHROPIC_BASE_URL; run serving/serve.sh $model" >&2; exit 1; }
+curl -fsS -H "Authorization: Bearer $ANTHROPIC_AUTH_TOKEN" "$ANTHROPIC_BASE_URL/v1/models" | jq -r '.data[].id' | grep -Fxq "$model" ||
+  { echo "no $model at $ANTHROPIC_BASE_URL (gateway up? make up; server: serving/serve.sh $model)" >&2; exit 1; }
 
 export CLAUDE_CONFIG_DIR="$tmp/claude-config" CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
 mkdir -p "$tmp/work" "$root/runs/telemetry-lab"
