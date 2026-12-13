@@ -32,3 +32,39 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+# ------------------------------------------------------------------
+# agent-o11y-lab
+# ------------------------------------------------------------------
+# Private working docs
+# Never published. Do not `git add -f` anything from here.
+.local/
+
+# Claude Code instructions, settings, commands and skills stay private
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+
+# Secrets (keep only the template)
+.env.*
+!.env.example
+
+# Local runtime data: traces, eval runs, labels, model caches
+/data/
+/runs/
+*.sqlite
+*.db
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+dist/
+build/
+*.egg-info/
+
+# macOS
+.DS_Store
