@@ -17,6 +17,8 @@ VARS = [
     "CLAUDE_CODE_MAX_OUTPUT_TOKENS",
     "CLAUDE_CODE_DISABLE_1M_CONTEXT",
     "CLAUDE_CODE_EFFORT_LEVEL",
+    "CLAUDE_CODE_PROPAGATE_TRACEPARENT",
+    "ANTHROPIC_CUSTOM_HEADERS",
 ]
 LAB_ONLY = VARS
 CONTENT_FLAGS = [
@@ -152,3 +154,9 @@ def test_direct_after_lab_switches_profile_attribute_and_keeps_telemetry():
     assert got["OTEL_RESOURCE_ATTRIBUTES"] == "variant.id=unset,profile=direct"
     assert got["CLAUDE_CODE_ENABLE_TELEMETRY"] == "1"
     assert all(got[v] == "<unset>" for v in VARS)
+
+
+def test_lab_propagates_traceparent_and_variant_header():
+    got = _env_after(LAB, {**KEY, "VARIANT_ID": "abc123"})
+    assert got["CLAUDE_CODE_PROPAGATE_TRACEPARENT"] == "1"
+    assert got["ANTHROPIC_CUSTOM_HEADERS"] == "X-Variant-Id: abc123"

@@ -25,5 +25,11 @@ path="$("$venv/bin/python" -c 'import sys; from huggingface_hub import snapshot_
 
 args=()
 while IFS= read -r line; do args+=("$line"); done < <(aol serve-cmd "$model" --model-path "$path" --port "$port")
+# Opt-in tracing: SERVE_OTLP=1 exports vLLM spans to the local Collector (HTTP, /v1/traces).
+# vLLM needs the http/protobuf protocol explicitly; spans carry no prompt text by default.
+if [[ "${SERVE_OTLP:-0}" == 1 ]]; then
+  args+=(--otlp-traces-endpoint "${SERVE_OTLP_ENDPOINT:-http://127.0.0.1:4318/v1/traces}")
+  export OTEL_EXPORTER_OTLP_TRACES_PROTOCOL=http/protobuf OTEL_SERVICE_NAME=vllm
+fi
 echo "starting: vllm ${args[*]}" >&2
 exec "$venv/bin/vllm" "${args[@]}"

@@ -636,9 +636,197 @@ def vllm_serving() -> dict:
     )
 
 
+# --- Gateway (LiteLLM spans) -------------------------------------------------------------------
+
+G_WHERE = "ServiceName = 'litellm' AND SpanName = 'litellm_request' AND $__timeFilter(Timestamp)"
+G_MODEL = "('${model}' = '__all__' OR SpanAttributes['litellm.model_group'] = '${model}')"
+
+
+def gateway() -> dict:
+    where = f"{G_WHERE}\n  AND {G_MODEL}"
+    bucket = "$__timeInterval(Timestamp) AS t"
+    ps = [
+        ts(
+            "Requests per minute by model group",
+            0,
+            0,
+            12,
+            8,
+            [
+                target(
+                    f"SELECT {bucket},\n  SpanAttributes['litellm.model_group'] AS series,\n"
+                    f"  count() * 60 / $__interval_s AS requests_per_min\nFROM otel.otel_traces\n"
+                    f"WHERE {where}\nGROUP BY t, series ORDER BY t, series"
+                )
+            ],
+            description="One litellm_request span per upstream attempt, so a fallback counts "
+            "once for the failed model and once for the model that answered.",
+        ),
+        ts(
+            "Latency p50 / p95 of successful requests (ms)",
+            12,
+            0,
+            12,
+            8,
+            [
+                target(
+                    f"SELECT {bucket},\n  quantile(0.5)(Duration) / 1e6 AS p50_ms,\n"
+                    f"  quantile(0.95)(Duration) / 1e6 AS p95_ms\nFROM otel.otel_traces\n"
+                    f"WHERE {where} AND StatusCode != 'Error'\nGROUP BY t ORDER BY t"
+                )
+            ],
+            unit="ms",
+        ),
+        panel(
+            "stat",
+            "Error rate (failed attempts / attempts)",
+            0,
+            8,
+            4,
+            4,
+            [
+                target(
+                    "SELECT countIf(StatusCode = 'Error') / greatest(count(), 1) AS error_rate\n"
+                    f"FROM otel.otel_traces\nWHERE {where}",
+                    table=True,
+                )
+            ],
+            unit="percentunit",
+        ),
+        panel(
+            "stat",
+            "Fallbacks (traces with a failed and a successful attempt)",
+            4,
+            8,
+            4,
+            4,
+            [
+                target(
+                    "SELECT countIf(failed > 0 AND ok > 0) AS fallbacks FROM (\n"
+                    "  SELECT TraceId, countIf(StatusCode = 'Error') AS failed,"
+                    " countIf(StatusCode != 'Error') AS ok\n  FROM otel.otel_traces\n"
+                    f"  WHERE {where}\n  GROUP BY TraceId)",
+                    table=True,
+                )
+            ],
+            description="LiteLLM exports no fallback attribute; a fallback shows up as an Error "
+            "litellm_request followed by an Ok one for another model group in the same trace.",
+        ),
+        ts(
+            "Errors and fallbacks per bucket",
+            8,
+            8,
+            16,
+            8,
+            [
+                target(
+                    f"SELECT {bucket},\n  countIf(StatusCode = 'Error') AS failed_attempts,\n"
+                    "  countIf(StatusCode = 'Error' AND TraceId IN (\n"
+                    "    SELECT TraceId FROM otel.otel_traces\n"
+                    "    WHERE ServiceName = 'litellm' AND SpanName = 'litellm_request'\n"
+                    "      AND StatusCode != 'Error' AND $__timeFilter(Timestamp))) AS rescued_by_fallback\n"
+                    f"FROM otel.otel_traces\nWHERE {where}\nGROUP BY t ORDER BY t"
+                )
+            ],
+        ),
+        ts(
+            "Tokens per bucket (input / output, from LiteLLM spans)",
+            0,
+            16,
+            12,
+            8,
+            [
+                target(
+                    f"SELECT {bucket},\n"
+                    "  sum(toFloat64OrZero(SpanAttributes['gen_ai.usage.input_tokens'])) AS input_tokens,\n"
+                    "  sum(toFloat64OrZero(SpanAttributes['gen_ai.usage.output_tokens'])) AS output_tokens\n"
+                    f"FROM otel.otel_traces\nWHERE {where}\nGROUP BY t ORDER BY t"
+                )
+            ],
+            unit="short",
+        ),
+        ts(
+            "Cost per bucket (LiteLLM, USD; 0 for local models)",
+            12,
+            16,
+            12,
+            8,
+            [
+                target(
+                    f"SELECT {bucket},\n"
+                    "  sum(toFloat64OrZero(SpanAttributes['gen_ai.cost.total_cost'])) AS cost_usd\n"
+                    f"FROM otel.otel_traces\nWHERE {where}\nGROUP BY t ORDER BY t"
+                )
+            ],
+            unit="currencyUSD",
+            description="gen_ai.cost.total_cost. The local tier has price 0 in "
+            "deploy/compose/litellm/config.yaml, so this stays 0 until a priced model is routed.",
+        ),
+        panel(
+            "table",
+            "Cost per session (LiteLLM)",
+            0,
+            24,
+            10,
+            8,
+            [
+                target(
+                    "SELECT SpanAttributes['session.id'] AS session_id,\n"
+                    "  any(SpanAttributes['variant.id']) AS variant,\n  count() AS requests,\n"
+                    "  sum(toFloat64OrZero(SpanAttributes['gen_ai.usage.total_tokens'])) AS tokens,\n"
+                    "  sum(toFloat64OrZero(SpanAttributes['gen_ai.cost.total_cost'])) AS cost_usd\n"
+                    f"FROM otel.otel_traces\nWHERE {where} AND SpanAttributes['session.id'] != ''\n"
+                    "GROUP BY session_id ORDER BY min(Timestamp) DESC LIMIT 100",
+                    table=True,
+                )
+            ],
+        ),
+        panel(
+            "table",
+            "Recent gateway requests (trace id joins to claude_code.llm_request)",
+            10,
+            24,
+            14,
+            8,
+            [
+                target(
+                    "SELECT Timestamp, TraceId, SpanAttributes['litellm.model_group'] AS model,\n"
+                    "  StatusCode AS status, round(Duration / 1e6) AS ms,\n"
+                    "  SpanAttributes['gen_ai.usage.total_tokens'] AS tokens,\n"
+                    "  SpanAttributes['session.id'] AS session_id,\n"
+                    "  SpanAttributes['variant.id'] AS variant\n"
+                    f"FROM otel.otel_traces\nWHERE {where}\nORDER BY Timestamp DESC LIMIT 50",
+                    table=True,
+                )
+            ],
+        ),
+    ]
+    variables = [
+        query_var(
+            "model",
+            "model group",
+            "SELECT DISTINCT SpanAttributes['litellm.model_group'] FROM otel.otel_traces "
+            "WHERE ServiceName = 'litellm' AND SpanName = 'litellm_request' "
+            "AND $__timeFilter(Timestamp) ORDER BY 1",
+        )
+    ]
+    return dashboard(
+        "aol-gateway",
+        "Gateway (LiteLLM)",
+        "LiteLLM spans (service litellm) in ClickHouse: one litellm_request span per upstream "
+        "attempt. Latency and error rate come from spans; cost and tokens from span attributes.",
+        ps,
+        variables,
+    )
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-    for name, d in (("sessions-overview", sessions_overview()), ("vllm-serving", vllm_serving())):
+    for name, d in (
+        ("sessions-overview", sessions_overview()),
+        ("vllm-serving", vllm_serving()),
+        ("gateway", gateway()),
+    ):
         (OUT / f"{name}.json").write_text(json.dumps(d, indent=2) + "\n")
         print("wrote", OUT / f"{name}.json")
 

@@ -1,0 +1,391 @@
+{
+  "uid": "aol-gateway",
+  "title": "Gateway (LiteLLM)",
+  "description": "LiteLLM spans (service litellm) in ClickHouse: one litellm_request span per upstream attempt. Latency and error rate come from spans; cost and tokens from span attributes.",
+  "tags": [
+    "agent-o11y-lab"
+  ],
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "30s",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timepicker": {},
+  "templating": {
+    "list": [
+      {
+        "name": "model",
+        "label": "model group",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "query": "SELECT DISTINCT SpanAttributes['litellm.model_group'] FROM otel.otel_traces WHERE ServiceName = 'litellm' AND SpanName = 'litellm_request' AND $__timeFilter(Timestamp) ORDER BY 1",
+        "definition": "SELECT DISTINCT SpanAttributes['litellm.model_group'] FROM otel.otel_traces WHERE ServiceName = 'litellm' AND SpanName = 'litellm_request' AND $__timeFilter(Timestamp) ORDER BY 1",
+        "refresh": 2,
+        "sort": 1,
+        "multi": false,
+        "includeAll": true,
+        "current": {
+          "text": "All",
+          "value": "__all__"
+        },
+        "allValue": "__all__"
+      }
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "panels": [
+    {
+      "id": 25,
+      "type": "timeseries",
+      "title": "Requests per minute by model group",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT $__timeInterval(Timestamp) AS t,\n  SpanAttributes['litellm.model_group'] AS series,\n  count() * 60 / $__interval_s AS requests_per_min\nFROM otel.otel_traces\nWHERE ServiceName = 'litellm' AND SpanName = 'litellm_request' AND $__timeFilter(Timestamp)\n  AND ('${model}' = '__all__' OR SpanAttributes['litellm.model_group'] = '${model}')\nGROUP BY t, series ORDER BY t, series",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "spanNulls": true,
+            "showPoints": "always",
+            "pointSize": 4
+          }
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "One litellm_request span per upstream attempt, so a fallback counts once for the failed model and once for the model that answered."
+    },
+    {
+      "id": 26,
+      "type": "timeseries",
+      "title": "Latency p50 / p95 of successful requests (ms)",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT $__timeInterval(Timestamp) AS t,\n  quantile(0.5)(Duration) / 1e6 AS p50_ms,\n  quantile(0.95)(Duration) / 1e6 AS p95_ms\nFROM otel.otel_traces\nWHERE ServiceName = 'litellm' AND SpanName = 'litellm_request' AND $__timeFilter(Timestamp)\n  AND ('${model}' = '__all__' OR SpanAttributes['litellm.model_group'] = '${model}') AND StatusCode != 'Error'\nGROUP BY t ORDER BY t",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "custom": {
+            "spanNulls": true,
+            "showPoints": "always",
+            "pointSize": 4
+          }
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 27,
+      "type": "stat",
+      "title": "Error rate (failed attempts / attempts)",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT countIf(StatusCode = 'Error') / greatest(count(), 1) AS error_rate\nFROM otel.otel_traces\nWHERE ServiceName = 'litellm' AND SpanName = 'litellm_request' AND $__timeFilter(Timestamp)\n  AND ('${model}' = '__all__' OR SpanAttributes['litellm.model_group'] = '${model}')",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 28,
+      "type": "stat",
+      "title": "Fallbacks (traces with a failed and a successful attempt)",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 4,
+        "y": 8,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT countIf(failed > 0 AND ok > 0) AS fallbacks FROM (\n  SELECT TraceId, countIf(StatusCode = 'Error') AS failed, countIf(StatusCode != 'Error') AS ok\n  FROM otel.otel_traces\n  WHERE ServiceName = 'litellm' AND SpanName = 'litellm_request' AND $__timeFilter(Timestamp)\n  AND ('${model}' = '__all__' OR SpanAttributes['litellm.model_group'] = '${model}')\n  GROUP BY TraceId)",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {},
+      "description": "LiteLLM exports no fallback attribute; a fallback shows up as an Error litellm_request followed by an Ok one for another model group in the same trace."
+    },
+    {
+      "id": 29,
+      "type": "timeseries",
+      "title": "Errors and fallbacks per bucket",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 8,
+        "w": 16,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT $__timeInterval(Timestamp) AS t,\n  countIf(StatusCode = 'Error') AS failed_attempts,\n  countIf(StatusCode = 'Error' AND TraceId IN (\n    SELECT TraceId FROM otel.otel_traces\n    WHERE ServiceName = 'litellm' AND SpanName = 'litellm_request'\n      AND StatusCode != 'Error' AND $__timeFilter(Timestamp))) AS rescued_by_fallback\nFROM otel.otel_traces\nWHERE ServiceName = 'litellm' AND SpanName = 'litellm_request' AND $__timeFilter(Timestamp)\n  AND ('${model}' = '__all__' OR SpanAttributes['litellm.model_group'] = '${model}')\nGROUP BY t ORDER BY t",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "spanNulls": true,
+            "showPoints": "always",
+            "pointSize": 4
+          }
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 30,
+      "type": "timeseries",
+      "title": "Tokens per bucket (input / output, from LiteLLM spans)",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT $__timeInterval(Timestamp) AS t,\n  sum(toFloat64OrZero(SpanAttributes['gen_ai.usage.input_tokens'])) AS input_tokens,\n  sum(toFloat64OrZero(SpanAttributes['gen_ai.usage.output_tokens'])) AS output_tokens\nFROM otel.otel_traces\nWHERE ServiceName = 'litellm' AND SpanName = 'litellm_request' AND $__timeFilter(Timestamp)\n  AND ('${model}' = '__all__' OR SpanAttributes['litellm.model_group'] = '${model}')\nGROUP BY t ORDER BY t",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "spanNulls": true,
+            "showPoints": "always",
+            "pointSize": 4
+          }
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 31,
+      "type": "timeseries",
+      "title": "Cost per bucket (LiteLLM, USD; 0 for local models)",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT $__timeInterval(Timestamp) AS t,\n  sum(toFloat64OrZero(SpanAttributes['gen_ai.cost.total_cost'])) AS cost_usd\nFROM otel.otel_traces\nWHERE ServiceName = 'litellm' AND SpanName = 'litellm_request' AND $__timeFilter(Timestamp)\n  AND ('${model}' = '__all__' OR SpanAttributes['litellm.model_group'] = '${model}')\nGROUP BY t ORDER BY t",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "custom": {
+            "spanNulls": true,
+            "showPoints": "always",
+            "pointSize": 4
+          }
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "gen_ai.cost.total_cost. The local tier has price 0 in deploy/compose/litellm/config.yaml, so this stays 0 until a priced model is routed."
+    },
+    {
+      "id": 32,
+      "type": "table",
+      "title": "Cost per session (LiteLLM)",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 10,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT SpanAttributes['session.id'] AS session_id,\n  any(SpanAttributes['variant.id']) AS variant,\n  count() AS requests,\n  sum(toFloat64OrZero(SpanAttributes['gen_ai.usage.total_tokens'])) AS tokens,\n  sum(toFloat64OrZero(SpanAttributes['gen_ai.cost.total_cost'])) AS cost_usd\nFROM otel.otel_traces\nWHERE ServiceName = 'litellm' AND SpanName = 'litellm_request' AND $__timeFilter(Timestamp)\n  AND ('${model}' = '__all__' OR SpanAttributes['litellm.model_group'] = '${model}') AND SpanAttributes['session.id'] != ''\nGROUP BY session_id ORDER BY min(Timestamp) DESC LIMIT 100",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 33,
+      "type": "table",
+      "title": "Recent gateway requests (trace id joins to claude_code.llm_request)",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 10,
+        "y": 24,
+        "w": 14,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT Timestamp, TraceId, SpanAttributes['litellm.model_group'] AS model,\n  StatusCode AS status, round(Duration / 1e6) AS ms,\n  SpanAttributes['gen_ai.usage.total_tokens'] AS tokens,\n  SpanAttributes['session.id'] AS session_id,\n  SpanAttributes['variant.id'] AS variant\nFROM otel.otel_traces\nWHERE ServiceName = 'litellm' AND SpanName = 'litellm_request' AND $__timeFilter(Timestamp)\n  AND ('${model}' = '__all__' OR SpanAttributes['litellm.model_group'] = '${model}')\nORDER BY Timestamp DESC LIMIT 50",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {}
+    }
+  ]
+}

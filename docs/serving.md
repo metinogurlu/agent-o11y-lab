@@ -144,7 +144,10 @@ ignored and export fails against an HTTP receiver). Setting
 Python HTTP sink received spans. Each request yields an `llm_request` span (scope `vllm.llm_engine`)
 with `gen_ai.request.*` (id, max_tokens, n, temperature, top_p), `gen_ai.usage.prompt_tokens`,
 `gen_ai.usage.completion_tokens` and `gen_ai.latency.*` (time_to_first_token, e2e, time_in_queue,
-time_in_model_prefill/decode/inference). No trace-context propagation was tested.
+time_in_model_prefill/decode/inference). Opt in with `SERVE_OTLP=1 serving/serve.sh <model>` (adds the flag and the protocol variable;
+`SERVE_OTLP_ENDPOINT` overrides the URL). vLLM honours an inbound `traceparent` (verified with a
+direct request), but LiteLLM does not forward it, so behind the gateway the span is a separate
+trace (see [gateway.md](gateway.md#trace-continuity)).
 
 ## Known limits
 

@@ -94,7 +94,13 @@ services:
     command: ["--config", "/app/config.yaml", "--port", "4000"]
     environment:
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?set LITELLM_MASTER_KEY in deploy/compose/.env}
-      # Telemetry (OTLP to the Collector) is wired in M3-E2.
+      # Telemetry: OTLP/HTTP to the Collector (spans + metrics), service name "litellm".
+      OTEL_EXPORTER: otlp_http
+      OTEL_ENDPOINT: http://otel-collector:4318
+      OTEL_SERVICE_NAME: litellm
+      LITELLM_OTEL_INTEGRATION_ENABLE_METRICS: "true"
+    depends_on:
+      - otel-collector
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:

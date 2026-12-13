@@ -21,7 +21,7 @@ def _generator():
 
 
 def test_dashboards_present() -> None:
-    assert {f.stem for f in FILES} == {"sessions-overview", "vllm-serving"}
+    assert {f.stem for f in FILES} == {"sessions-overview", "vllm-serving", "gateway"}
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda p: p.stem)
@@ -37,7 +37,11 @@ def test_dashboard_shape(path: Path) -> None:
 
 def test_generated_json_is_committed() -> None:
     gen = _generator()
-    built = {"sessions-overview": gen.sessions_overview(), "vllm-serving": gen.vllm_serving()}
+    built = {
+        "sessions-overview": gen.sessions_overview(),
+        "vllm-serving": gen.vllm_serving(),
+        "gateway": gen.gateway(),
+    }
     for name, d in built.items():
         assert json.loads((DASH / f"{name}.json").read_text()) == d, (
             f"{name}.json is stale: run scripts/build-dashboards.py"
