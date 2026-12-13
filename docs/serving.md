@@ -69,8 +69,7 @@ smoke test, 64K max length:
 
 Plus ~1 GB for the API server process. Both stay within the ~24 GB target, leaving room for a
 <= 18 GB Docker stack. The 27B needs at least 4.31 GiB of KV for one 64K sequence (startup fails
-with 4 GiB); the 35B-A3B fits a 64K sequence in 2 GiB (the hybrid layout keeps KV small
-for this model).
+with 4 GiB); the 35B-A3B fits a 64K sequence in 2 GiB.
 
 ## Claude Code against the local server
 
@@ -113,7 +112,7 @@ in `/v1/messages` requests (Claude Code's per-turn reminders) are merged into th
 prompt. Each new one changes the prefix and the rest of the conversation misses the cache. A
 chat template that accepts non-leading system messages would avoid this (not done yet).
 
-## Observability findings (Q4 part 1)
+## Observability findings
 
 Command: `curl localhost:8000/metrics` against both models.
 
@@ -133,8 +132,9 @@ Metal-specific metrics (GPU utilisation, unified-memory pressure) are not expose
 `footprint`/`memory_pressure` externally. `kv_cache_usage_perc` read 0.0 after requests finished,
 as expected (blocks freed).
 
-**Prefix caching works** on the hybrid Qwen3.6: sending the same ~1.1K-token prompt twice
-produced `prefix_cache_hits_total` 1056 of 2986 queries (it is experimental on hybrid
+**Prefix caching works** on the hybrid Qwen3.6: after sending the same ~1.1K-token prompt
+twice, the cumulative `prefix_cache_hits_total` counter read 1056 of 2986 queries, which includes
+earlier requests on that server (it is experimental on hybrid
 Qwen3.5/3.6/3.8, so verify before relying on it).
 
 **Tracing: works, with a protocol caveat.**
