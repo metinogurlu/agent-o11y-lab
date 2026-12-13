@@ -1,7 +1,7 @@
 # Local and CI entry points. `make verify` is what CI runs.
 UV_RUN := uv run --locked
 
-.PHONY: verify lint fmt test check-ignore hooks up down status logs selftest
+.PHONY: verify lint fmt test check-ignore hooks up down status logs selftest dashboards check-dashboards
 
 verify: lint test check-ignore
 
@@ -45,3 +45,10 @@ logs:
 
 selftest: $(COMPOSE_DIR)/.env
 	scripts/telemetry-selftest.sh
+
+# Regenerate dashboard JSON from the SQL snippets; check every panel query against a running stack.
+dashboards:
+	python3 scripts/build-dashboards.py
+
+check-dashboards:
+	python3 scripts/check-dashboards.py --range 6h

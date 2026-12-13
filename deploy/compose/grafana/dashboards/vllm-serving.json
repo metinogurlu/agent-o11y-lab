@@ -1,0 +1,670 @@
+{
+  "uid": "aol-vllm-serving",
+  "title": "vLLM serving",
+  "description": "vLLM /metrics scraped by the Collector into ClickHouse. PromQL-style rate and histogram_quantile are SQL snippets (deploy/compose/clickhouse/snippets).",
+  "tags": [
+    "agent-o11y-lab"
+  ],
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "30s",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timepicker": {},
+  "templating": {
+    "list": [
+      {
+        "name": "model_name",
+        "label": "model_name",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "query": "SELECT DISTINCT Attributes['model_name'] FROM otel.otel_metrics_gauge WHERE MetricName = 'vllm:num_requests_running' AND $__timeFilter(TimeUnix) ORDER BY 1",
+        "definition": "SELECT DISTINCT Attributes['model_name'] FROM otel.otel_metrics_gauge WHERE MetricName = 'vllm:num_requests_running' AND $__timeFilter(TimeUnix) ORDER BY 1",
+        "refresh": 2,
+        "sort": 1,
+        "multi": false,
+        "includeAll": true,
+        "current": {
+          "text": "All",
+          "value": "__all__"
+        },
+        "allValue": "__all__"
+      }
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "panels": [
+    {
+      "id": 13,
+      "type": "stat",
+      "title": "Scrape target up (vllm job)",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT Value AS up FROM otel.otel_metrics_gauge\nWHERE MetricName = 'up' AND ServiceName = 'vllm'\n  AND $__timeFilter(TimeUnix)\nORDER BY TimeUnix DESC LIMIT 1",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "DOWN",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "UP",
+                  "color": "green"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "1 while Prometheus scrape of host.docker.internal:8000/metrics succeeds; 0 when vLLM is not running."
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "Scrape up over time",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 4,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT $__timeInterval(TimeUnix) AS t, min(Value) AS up FROM otel.otel_metrics_gauge\nWHERE MetricName = 'up' AND ServiceName = 'vllm' AND $__timeFilter(TimeUnix)\nGROUP BY t ORDER BY t",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "spanNulls": true,
+            "showPoints": "always",
+            "pointSize": 4
+          }
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "Time to first token (p50 / p95 / p99)",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT t, value AS \"p50\" FROM (\n    SELECT\n        t,\n        if(total = 0, nan, multiIf(\n            idx > length(bounds), bounds[length(bounds)],\n            bounds[idx - 1] + (bounds[idx] - bounds[idx - 1]) * (rank - (cums[idx] - arr[idx])) / arr[idx]\n        )) AS value,\n        total AS count\n    FROM\n    (\n        SELECT\n            t, bounds, arr, total,\n            arrayCumSum(arr) AS cums,\n            0.5 * total AS rank,\n            arrayFirstIndex(c -> c >= 0.5 * total, arrayCumSum(arr)) AS idx\n        FROM\n        (\n            SELECT\n                t,\n                any(ExplicitBounds) AS bounds,\n                sumForEach(delta_arr) AS arr,\n                sum(delta_cnt) AS total\n            FROM\n            (\n                SELECT\n                    toStartOfInterval(TimeUnix, INTERVAL $__interval_s SECOND) AS t,\n                    TimeUnix,\n                    ExplicitBounds,\n                    multiIf(\n                        AggregationTemporality = 1, CAST(BucketCounts AS Array(Int64)),\n                        Count >= lagInFrame(Count, 1, Count) OVER w,\n                            arrayMap((a, b) -> toInt64(a) - toInt64(b), BucketCounts, lagInFrame(BucketCounts, 1, BucketCounts) OVER w),\n                        CAST(BucketCounts AS Array(Int64))\n                    ) AS delta_arr,\n                    multiIf(\n                        AggregationTemporality = 1, toInt64(Count),\n                        Count >= lagInFrame(Count, 1, Count) OVER w, toInt64(Count) - toInt64(lagInFrame(Count, 1, Count) OVER w),\n                        toInt64(Count)\n                    ) AS delta_cnt\n                FROM otel.otel_metrics_histogram\n                WHERE MetricName = 'vllm:time_to_first_token_seconds'\n                  AND (replace('${model_name}', '__all__', '') = '' OR Attributes['model_name'] = replace('${model_name}', '__all__', ''))\n                  AND TimeUnix >= $__fromTime - INTERVAL greatest($__interval_s, 60) SECOND\n                  AND TimeUnix <= $__toTime\n                WINDOW w AS (\n                    PARTITION BY toString(Attributes) ORDER BY TimeUnix\n                    ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING\n                )\n            )\n            WHERE TimeUnix >= $__fromTime\n            GROUP BY t\n        )\n    )\n    ORDER BY t\n)\nORDER BY t",
+          "pluginVersion": "4.25.0"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT t, value AS \"p95\" FROM (\n    SELECT\n        t,\n        if(total = 0, nan, multiIf(\n            idx > length(bounds), bounds[length(bounds)],\n            bounds[idx - 1] + (bounds[idx] - bounds[idx - 1]) * (rank - (cums[idx] - arr[idx])) / arr[idx]\n        )) AS value,\n        total AS count\n    FROM\n    (\n        SELECT\n            t, bounds, arr, total,\n            arrayCumSum(arr) AS cums,\n            0.95 * total AS rank,\n            arrayFirstIndex(c -> c >= 0.95 * total, arrayCumSum(arr)) AS idx\n        FROM\n        (\n            SELECT\n                t,\n                any(ExplicitBounds) AS bounds,\n                sumForEach(delta_arr) AS arr,\n                sum(delta_cnt) AS total\n            FROM\n            (\n                SELECT\n                    toStartOfInterval(TimeUnix, INTERVAL $__interval_s SECOND) AS t,\n                    TimeUnix,\n                    ExplicitBounds,\n                    multiIf(\n                        AggregationTemporality = 1, CAST(BucketCounts AS Array(Int64)),\n                        Count >= lagInFrame(Count, 1, Count) OVER w,\n                            arrayMap((a, b) -> toInt64(a) - toInt64(b), BucketCounts, lagInFrame(BucketCounts, 1, BucketCounts) OVER w),\n                        CAST(BucketCounts AS Array(Int64))\n                    ) AS delta_arr,\n                    multiIf(\n                        AggregationTemporality = 1, toInt64(Count),\n                        Count >= lagInFrame(Count, 1, Count) OVER w, toInt64(Count) - toInt64(lagInFrame(Count, 1, Count) OVER w),\n                        toInt64(Count)\n                    ) AS delta_cnt\n                FROM otel.otel_metrics_histogram\n                WHERE MetricName = 'vllm:time_to_first_token_seconds'\n                  AND (replace('${model_name}', '__all__', '') = '' OR Attributes['model_name'] = replace('${model_name}', '__all__', ''))\n                  AND TimeUnix >= $__fromTime - INTERVAL greatest($__interval_s, 60) SECOND\n                  AND TimeUnix <= $__toTime\n                WINDOW w AS (\n                    PARTITION BY toString(Attributes) ORDER BY TimeUnix\n                    ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING\n                )\n            )\n            WHERE TimeUnix >= $__fromTime\n            GROUP BY t\n        )\n    )\n    ORDER BY t\n)\nORDER BY t",
+          "pluginVersion": "4.25.0"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT t, value AS \"p99\" FROM (\n    SELECT\n        t,\n        if(total = 0, nan, multiIf(\n            idx > length(bounds), bounds[length(bounds)],\n            bounds[idx - 1] + (bounds[idx] - bounds[idx - 1]) * (rank - (cums[idx] - arr[idx])) / arr[idx]\n        )) AS value,\n        total AS count\n    FROM\n    (\n        SELECT\n            t, bounds, arr, total,\n            arrayCumSum(arr) AS cums,\n            0.99 * total AS rank,\n            arrayFirstIndex(c -> c >= 0.99 * total, arrayCumSum(arr)) AS idx\n        FROM\n        (\n            SELECT\n                t,\n                any(ExplicitBounds) AS bounds,\n                sumForEach(delta_arr) AS arr,\n                sum(delta_cnt) AS total\n            FROM\n            (\n                SELECT\n                    toStartOfInterval(TimeUnix, INTERVAL $__interval_s SECOND) AS t,\n                    TimeUnix,\n                    ExplicitBounds,\n                    multiIf(\n                        AggregationTemporality = 1, CAST(BucketCounts AS Array(Int64)),\n                        Count >= lagInFrame(Count, 1, Count) OVER w,\n                            arrayMap((a, b) -> toInt64(a) - toInt64(b), BucketCounts, lagInFrame(BucketCounts, 1, BucketCounts) OVER w),\n                        CAST(BucketCounts AS Array(Int64))\n                    ) AS delta_arr,\n                    multiIf(\n                        AggregationTemporality = 1, toInt64(Count),\n                        Count >= lagInFrame(Count, 1, Count) OVER w, toInt64(Count) - toInt64(lagInFrame(Count, 1, Count) OVER w),\n                        toInt64(Count)\n                    ) AS delta_cnt\n                FROM otel.otel_metrics_histogram\n                WHERE MetricName = 'vllm:time_to_first_token_seconds'\n                  AND (replace('${model_name}', '__all__', '') = '' OR Attributes['model_name'] = replace('${model_name}', '__all__', ''))\n                  AND TimeUnix >= $__fromTime - INTERVAL greatest($__interval_s, 60) SECOND\n                  AND TimeUnix <= $__toTime\n                WINDOW w AS (\n                    PARTITION BY toString(Attributes) ORDER BY TimeUnix\n                    ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING\n                )\n            )\n            WHERE TimeUnix >= $__fromTime\n            GROUP BY t\n        )\n    )\n    ORDER BY t\n)\nORDER BY t",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "spanNulls": true,
+            "showPoints": "always",
+            "pointSize": 4
+          }
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "Inter-token latency (p50 / p95 / p99)",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT t, value AS \"p50\" FROM (\n    SELECT\n        t,\n        if(total = 0, nan, multiIf(\n            idx > length(bounds), bounds[length(bounds)],\n            bounds[idx - 1] + (bounds[idx] - bounds[idx - 1]) * (rank - (cums[idx] - arr[idx])) / arr[idx]\n        )) AS value,\n        total AS count\n    FROM\n    (\n        SELECT\n            t, bounds, arr, total,\n            arrayCumSum(arr) AS cums,\n            0.5 * total AS rank,\n            arrayFirstIndex(c -> c >= 0.5 * total, arrayCumSum(arr)) AS idx\n        FROM\n        (\n            SELECT\n                t,\n                any(ExplicitBounds) AS bounds,\n                sumForEach(delta_arr) AS arr,\n                sum(delta_cnt) AS total\n            FROM\n            (\n                SELECT\n                    toStartOfInterval(TimeUnix, INTERVAL $__interval_s SECOND) AS t,\n                    TimeUnix,\n                    ExplicitBounds,\n                    multiIf(\n                        AggregationTemporality = 1, CAST(BucketCounts AS Array(Int64)),\n                        Count >= lagInFrame(Count, 1, Count) OVER w,\n                            arrayMap((a, b) -> toInt64(a) - toInt64(b), BucketCounts, lagInFrame(BucketCounts, 1, BucketCounts) OVER w),\n                        CAST(BucketCounts AS Array(Int64))\n                    ) AS delta_arr,\n                    multiIf(\n                        AggregationTemporality = 1, toInt64(Count),\n                        Count >= lagInFrame(Count, 1, Count) OVER w, toInt64(Count) - toInt64(lagInFrame(Count, 1, Count) OVER w),\n                        toInt64(Count)\n                    ) AS delta_cnt\n                FROM otel.otel_metrics_histogram\n                WHERE MetricName = 'vllm:inter_token_latency_seconds'\n                  AND (replace('${model_name}', '__all__', '') = '' OR Attributes['model_name'] = replace('${model_name}', '__all__', ''))\n                  AND TimeUnix >= $__fromTime - INTERVAL greatest($__interval_s, 60) SECOND\n                  AND TimeUnix <= $__toTime\n                WINDOW w AS (\n                    PARTITION BY toString(Attributes) ORDER BY TimeUnix\n                    ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING\n                )\n            )\n            WHERE TimeUnix >= $__fromTime\n            GROUP BY t\n        )\n    )\n    ORDER BY t\n)\nORDER BY t",
+          "pluginVersion": "4.25.0"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT t, value AS \"p95\" FROM (\n    SELECT\n        t,\n        if(total = 0, nan, multiIf(\n            idx > length(bounds), bounds[length(bounds)],\n            bounds[idx - 1] + (bounds[idx] - bounds[idx - 1]) * (rank - (cums[idx] - arr[idx])) / arr[idx]\n        )) AS value,\n        total AS count\n    FROM\n    (\n        SELECT\n            t, bounds, arr, total,\n            arrayCumSum(arr) AS cums,\n            0.95 * total AS rank,\n            arrayFirstIndex(c -> c >= 0.95 * total, arrayCumSum(arr)) AS idx\n        FROM\n        (\n            SELECT\n                t,\n                any(ExplicitBounds) AS bounds,\n                sumForEach(delta_arr) AS arr,\n                sum(delta_cnt) AS total\n            FROM\n            (\n                SELECT\n                    toStartOfInterval(TimeUnix, INTERVAL $__interval_s SECOND) AS t,\n                    TimeUnix,\n                    ExplicitBounds,\n                    multiIf(\n                        AggregationTemporality = 1, CAST(BucketCounts AS Array(Int64)),\n                        Count >= lagInFrame(Count, 1, Count) OVER w,\n                            arrayMap((a, b) -> toInt64(a) - toInt64(b), BucketCounts, lagInFrame(BucketCounts, 1, BucketCounts) OVER w),\n                        CAST(BucketCounts AS Array(Int64))\n                    ) AS delta_arr,\n                    multiIf(\n                        AggregationTemporality = 1, toInt64(Count),\n                        Count >= lagInFrame(Count, 1, Count) OVER w, toInt64(Count) - toInt64(lagInFrame(Count, 1, Count) OVER w),\n                        toInt64(Count)\n                    ) AS delta_cnt\n                FROM otel.otel_metrics_histogram\n                WHERE MetricName = 'vllm:inter_token_latency_seconds'\n                  AND (replace('${model_name}', '__all__', '') = '' OR Attributes['model_name'] = replace('${model_name}', '__all__', ''))\n                  AND TimeUnix >= $__fromTime - INTERVAL greatest($__interval_s, 60) SECOND\n                  AND TimeUnix <= $__toTime\n                WINDOW w AS (\n                    PARTITION BY toString(Attributes) ORDER BY TimeUnix\n                    ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING\n                )\n            )\n            WHERE TimeUnix >= $__fromTime\n            GROUP BY t\n        )\n    )\n    ORDER BY t\n)\nORDER BY t",
+          "pluginVersion": "4.25.0"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT t, value AS \"p99\" FROM (\n    SELECT\n        t,\n        if(total = 0, nan, multiIf(\n            idx > length(bounds), bounds[length(bounds)],\n            bounds[idx - 1] + (bounds[idx] - bounds[idx - 1]) * (rank - (cums[idx] - arr[idx])) / arr[idx]\n        )) AS value,\n        total AS count\n    FROM\n    (\n        SELECT\n            t, bounds, arr, total,\n            arrayCumSum(arr) AS cums,\n            0.99 * total AS rank,\n            arrayFirstIndex(c -> c >= 0.99 * total, arrayCumSum(arr)) AS idx\n        FROM\n        (\n            SELECT\n                t,\n                any(ExplicitBounds) AS bounds,\n                sumForEach(delta_arr) AS arr,\n                sum(delta_cnt) AS total\n            FROM\n            (\n                SELECT\n                    toStartOfInterval(TimeUnix, INTERVAL $__interval_s SECOND) AS t,\n                    TimeUnix,\n                    ExplicitBounds,\n                    multiIf(\n                        AggregationTemporality = 1, CAST(BucketCounts AS Array(Int64)),\n                        Count >= lagInFrame(Count, 1, Count) OVER w,\n                            arrayMap((a, b) -> toInt64(a) - toInt64(b), BucketCounts, lagInFrame(BucketCounts, 1, BucketCounts) OVER w),\n                        CAST(BucketCounts AS Array(Int64))\n                    ) AS delta_arr,\n                    multiIf(\n                        AggregationTemporality = 1, toInt64(Count),\n                        Count >= lagInFrame(Count, 1, Count) OVER w, toInt64(Count) - toInt64(lagInFrame(Count, 1, Count) OVER w),\n                        toInt64(Count)\n                    ) AS delta_cnt\n                FROM otel.otel_metrics_histogram\n                WHERE MetricName = 'vllm:inter_token_latency_seconds'\n                  AND (replace('${model_name}', '__all__', '') = '' OR Attributes['model_name'] = replace('${model_name}', '__all__', ''))\n                  AND TimeUnix >= $__fromTime - INTERVAL greatest($__interval_s, 60) SECOND\n                  AND TimeUnix <= $__toTime\n                WINDOW w AS (\n                    PARTITION BY toString(Attributes) ORDER BY TimeUnix\n                    ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING\n                )\n            )\n            WHERE TimeUnix >= $__fromTime\n            GROUP BY t\n        )\n    )\n    ORDER BY t\n)\nORDER BY t",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "spanNulls": true,
+            "showPoints": "always",
+            "pointSize": 4
+          }
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 17,
+      "type": "timeseries",
+      "title": "End-to-end request latency (p50 / p95 / p99)",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT t, value AS \"p50\" FROM (\n    SELECT\n        t,\n        if(total = 0, nan, multiIf(\n            idx > length(bounds), bounds[length(bounds)],\n            bounds[idx - 1] + (bounds[idx] - bounds[idx - 1]) * (rank - (cums[idx] - arr[idx])) / arr[idx]\n        )) AS value,\n        total AS count\n    FROM\n    (\n        SELECT\n            t, bounds, arr, total,\n            arrayCumSum(arr) AS cums,\n            0.5 * total AS rank,\n            arrayFirstIndex(c -> c >= 0.5 * total, arrayCumSum(arr)) AS idx\n        FROM\n        (\n            SELECT\n                t,\n                any(ExplicitBounds) AS bounds,\n                sumForEach(delta_arr) AS arr,\n                sum(delta_cnt) AS total\n            FROM\n            (\n                SELECT\n                    toStartOfInterval(TimeUnix, INTERVAL $__interval_s SECOND) AS t,\n                    TimeUnix,\n                    ExplicitBounds,\n                    multiIf(\n                        AggregationTemporality = 1, CAST(BucketCounts AS Array(Int64)),\n                        Count >= lagInFrame(Count, 1, Count) OVER w,\n                            arrayMap((a, b) -> toInt64(a) - toInt64(b), BucketCounts, lagInFrame(BucketCounts, 1, BucketCounts) OVER w),\n                        CAST(BucketCounts AS Array(Int64))\n                    ) AS delta_arr,\n                    multiIf(\n                        AggregationTemporality = 1, toInt64(Count),\n                        Count >= lagInFrame(Count, 1, Count) OVER w, toInt64(Count) - toInt64(lagInFrame(Count, 1, Count) OVER w),\n                        toInt64(Count)\n                    ) AS delta_cnt\n                FROM otel.otel_metrics_histogram\n                WHERE MetricName = 'vllm:e2e_request_latency_seconds'\n                  AND (replace('${model_name}', '__all__', '') = '' OR Attributes['model_name'] = replace('${model_name}', '__all__', ''))\n                  AND TimeUnix >= $__fromTime - INTERVAL greatest($__interval_s, 60) SECOND\n                  AND TimeUnix <= $__toTime\n                WINDOW w AS (\n                    PARTITION BY toString(Attributes) ORDER BY TimeUnix\n                    ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING\n                )\n            )\n            WHERE TimeUnix >= $__fromTime\n            GROUP BY t\n        )\n    )\n    ORDER BY t\n)\nORDER BY t",
+          "pluginVersion": "4.25.0"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT t, value AS \"p95\" FROM (\n    SELECT\n        t,\n        if(total = 0, nan, multiIf(\n            idx > length(bounds), bounds[length(bounds)],\n            bounds[idx - 1] + (bounds[idx] - bounds[idx - 1]) * (rank - (cums[idx] - arr[idx])) / arr[idx]\n        )) AS value,\n        total AS count\n    FROM\n    (\n        SELECT\n            t, bounds, arr, total,\n            arrayCumSum(arr) AS cums,\n            0.95 * total AS rank,\n            arrayFirstIndex(c -> c >= 0.95 * total, arrayCumSum(arr)) AS idx\n        FROM\n        (\n            SELECT\n                t,\n                any(ExplicitBounds) AS bounds,\n                sumForEach(delta_arr) AS arr,\n                sum(delta_cnt) AS total\n            FROM\n            (\n                SELECT\n                    toStartOfInterval(TimeUnix, INTERVAL $__interval_s SECOND) AS t,\n                    TimeUnix,\n                    ExplicitBounds,\n                    multiIf(\n                        AggregationTemporality = 1, CAST(BucketCounts AS Array(Int64)),\n                        Count >= lagInFrame(Count, 1, Count) OVER w,\n                            arrayMap((a, b) -> toInt64(a) - toInt64(b), BucketCounts, lagInFrame(BucketCounts, 1, BucketCounts) OVER w),\n                        CAST(BucketCounts AS Array(Int64))\n                    ) AS delta_arr,\n                    multiIf(\n                        AggregationTemporality = 1, toInt64(Count),\n                        Count >= lagInFrame(Count, 1, Count) OVER w, toInt64(Count) - toInt64(lagInFrame(Count, 1, Count) OVER w),\n                        toInt64(Count)\n                    ) AS delta_cnt\n                FROM otel.otel_metrics_histogram\n                WHERE MetricName = 'vllm:e2e_request_latency_seconds'\n                  AND (replace('${model_name}', '__all__', '') = '' OR Attributes['model_name'] = replace('${model_name}', '__all__', ''))\n                  AND TimeUnix >= $__fromTime - INTERVAL greatest($__interval_s, 60) SECOND\n                  AND TimeUnix <= $__toTime\n                WINDOW w AS (\n                    PARTITION BY toString(Attributes) ORDER BY TimeUnix\n                    ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING\n                )\n            )\n            WHERE TimeUnix >= $__fromTime\n            GROUP BY t\n        )\n    )\n    ORDER BY t\n)\nORDER BY t",
+          "pluginVersion": "4.25.0"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT t, value AS \"p99\" FROM (\n    SELECT\n        t,\n        if(total = 0, nan, multiIf(\n            idx > length(bounds), bounds[length(bounds)],\n            bounds[idx - 1] + (bounds[idx] - bounds[idx - 1]) * (rank - (cums[idx] - arr[idx])) / arr[idx]\n        )) AS value,\n        total AS count\n    FROM\n    (\n        SELECT\n            t, bounds, arr, total,\n            arrayCumSum(arr) AS cums,\n            0.99 * total AS rank,\n            arrayFirstIndex(c -> c >= 0.99 * total, arrayCumSum(arr)) AS idx\n        FROM\n        (\n            SELECT\n                t,\n                any(ExplicitBounds) AS bounds,\n                sumForEach(delta_arr) AS arr,\n                sum(delta_cnt) AS total\n            FROM\n            (\n                SELECT\n                    toStartOfInterval(TimeUnix, INTERVAL $__interval_s SECOND) AS t,\n                    TimeUnix,\n                    ExplicitBounds,\n                    multiIf(\n                        AggregationTemporality = 1, CAST(BucketCounts AS Array(Int64)),\n                        Count >= lagInFrame(Count, 1, Count) OVER w,\n                            arrayMap((a, b) -> toInt64(a) - toInt64(b), BucketCounts, lagInFrame(BucketCounts, 1, BucketCounts) OVER w),\n                        CAST(BucketCounts AS Array(Int64))\n                    ) AS delta_arr,\n                    multiIf(\n                        AggregationTemporality = 1, toInt64(Count),\n                        Count >= lagInFrame(Count, 1, Count) OVER w, toInt64(Count) - toInt64(lagInFrame(Count, 1, Count) OVER w),\n                        toInt64(Count)\n                    ) AS delta_cnt\n                FROM otel.otel_metrics_histogram\n                WHERE MetricName = 'vllm:e2e_request_latency_seconds'\n                  AND (replace('${model_name}', '__all__', '') = '' OR Attributes['model_name'] = replace('${model_name}', '__all__', ''))\n                  AND TimeUnix >= $__fromTime - INTERVAL greatest($__interval_s, 60) SECOND\n                  AND TimeUnix <= $__toTime\n                WINDOW w AS (\n                    PARTITION BY toString(Attributes) ORDER BY TimeUnix\n                    ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING\n                )\n            )\n            WHERE TimeUnix >= $__fromTime\n            GROUP BY t\n        )\n    )\n    ORDER BY t\n)\nORDER BY t",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "spanNulls": true,
+            "showPoints": "always",
+            "pointSize": 4
+          }
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 18,
+      "type": "timeseries",
+      "title": "Queue time (p50 / p95 / p99)",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT t, value AS \"p50\" FROM (\n    SELECT\n        t,\n        if(total = 0, nan, multiIf(\n            idx > length(bounds), bounds[length(bounds)],\n            bounds[idx - 1] + (bounds[idx] - bounds[idx - 1]) * (rank - (cums[idx] - arr[idx])) / arr[idx]\n        )) AS value,\n        total AS count\n    FROM\n    (\n        SELECT\n            t, bounds, arr, total,\n            arrayCumSum(arr) AS cums,\n            0.5 * total AS rank,\n            arrayFirstIndex(c -> c >= 0.5 * total, arrayCumSum(arr)) AS idx\n        FROM\n        (\n            SELECT\n                t,\n                any(ExplicitBounds) AS bounds,\n                sumForEach(delta_arr) AS arr,\n                sum(delta_cnt) AS total\n            FROM\n            (\n                SELECT\n                    toStartOfInterval(TimeUnix, INTERVAL $__interval_s SECOND) AS t,\n                    TimeUnix,\n                    ExplicitBounds,\n                    multiIf(\n                        AggregationTemporality = 1, CAST(BucketCounts AS Array(Int64)),\n                        Count >= lagInFrame(Count, 1, Count) OVER w,\n                            arrayMap((a, b) -> toInt64(a) - toInt64(b), BucketCounts, lagInFrame(BucketCounts, 1, BucketCounts) OVER w),\n                        CAST(BucketCounts AS Array(Int64))\n                    ) AS delta_arr,\n                    multiIf(\n                        AggregationTemporality = 1, toInt64(Count),\n                        Count >= lagInFrame(Count, 1, Count) OVER w, toInt64(Count) - toInt64(lagInFrame(Count, 1, Count) OVER w),\n                        toInt64(Count)\n                    ) AS delta_cnt\n                FROM otel.otel_metrics_histogram\n                WHERE MetricName = 'vllm:request_queue_time_seconds'\n                  AND (replace('${model_name}', '__all__', '') = '' OR Attributes['model_name'] = replace('${model_name}', '__all__', ''))\n                  AND TimeUnix >= $__fromTime - INTERVAL greatest($__interval_s, 60) SECOND\n                  AND TimeUnix <= $__toTime\n                WINDOW w AS (\n                    PARTITION BY toString(Attributes) ORDER BY TimeUnix\n                    ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING\n                )\n            )\n            WHERE TimeUnix >= $__fromTime\n            GROUP BY t\n        )\n    )\n    ORDER BY t\n)\nORDER BY t",
+          "pluginVersion": "4.25.0"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT t, value AS \"p95\" FROM (\n    SELECT\n        t,\n        if(total = 0, nan, multiIf(\n            idx > length(bounds), bounds[length(bounds)],\n            bounds[idx - 1] + (bounds[idx] - bounds[idx - 1]) * (rank - (cums[idx] - arr[idx])) / arr[idx]\n        )) AS value,\n        total AS count\n    FROM\n    (\n        SELECT\n            t, bounds, arr, total,\n            arrayCumSum(arr) AS cums,\n            0.95 * total AS rank,\n            arrayFirstIndex(c -> c >= 0.95 * total, arrayCumSum(arr)) AS idx\n        FROM\n        (\n            SELECT\n                t,\n                any(ExplicitBounds) AS bounds,\n                sumForEach(delta_arr) AS arr,\n                sum(delta_cnt) AS total\n            FROM\n            (\n                SELECT\n                    toStartOfInterval(TimeUnix, INTERVAL $__interval_s SECOND) AS t,\n                    TimeUnix,\n                    ExplicitBounds,\n                    multiIf(\n                        AggregationTemporality = 1, CAST(BucketCounts AS Array(Int64)),\n                        Count >= lagInFrame(Count, 1, Count) OVER w,\n                            arrayMap((a, b) -> toInt64(a) - toInt64(b), BucketCounts, lagInFrame(BucketCounts, 1, BucketCounts) OVER w),\n                        CAST(BucketCounts AS Array(Int64))\n                    ) AS delta_arr,\n                    multiIf(\n                        AggregationTemporality = 1, toInt64(Count),\n                        Count >= lagInFrame(Count, 1, Count) OVER w, toInt64(Count) - toInt64(lagInFrame(Count, 1, Count) OVER w),\n                        toInt64(Count)\n                    ) AS delta_cnt\n                FROM otel.otel_metrics_histogram\n                WHERE MetricName = 'vllm:request_queue_time_seconds'\n                  AND (replace('${model_name}', '__all__', '') = '' OR Attributes['model_name'] = replace('${model_name}', '__all__', ''))\n                  AND TimeUnix >= $__fromTime - INTERVAL greatest($__interval_s, 60) SECOND\n                  AND TimeUnix <= $__toTime\n                WINDOW w AS (\n                    PARTITION BY toString(Attributes) ORDER BY TimeUnix\n                    ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING\n                )\n            )\n            WHERE TimeUnix >= $__fromTime\n            GROUP BY t\n        )\n    )\n    ORDER BY t\n)\nORDER BY t",
+          "pluginVersion": "4.25.0"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT t, value AS \"p99\" FROM (\n    SELECT\n        t,\n        if(total = 0, nan, multiIf(\n            idx > length(bounds), bounds[length(bounds)],\n            bounds[idx - 1] + (bounds[idx] - bounds[idx - 1]) * (rank - (cums[idx] - arr[idx])) / arr[idx]\n        )) AS value,\n        total AS count\n    FROM\n    (\n        SELECT\n            t, bounds, arr, total,\n            arrayCumSum(arr) AS cums,\n            0.99 * total AS rank,\n            arrayFirstIndex(c -> c >= 0.99 * total, arrayCumSum(arr)) AS idx\n        FROM\n        (\n            SELECT\n                t,\n                any(ExplicitBounds) AS bounds,\n                sumForEach(delta_arr) AS arr,\n                sum(delta_cnt) AS total\n            FROM\n            (\n                SELECT\n                    toStartOfInterval(TimeUnix, INTERVAL $__interval_s SECOND) AS t,\n                    TimeUnix,\n                    ExplicitBounds,\n                    multiIf(\n                        AggregationTemporality = 1, CAST(BucketCounts AS Array(Int64)),\n                        Count >= lagInFrame(Count, 1, Count) OVER w,\n                            arrayMap((a, b) -> toInt64(a) - toInt64(b), BucketCounts, lagInFrame(BucketCounts, 1, BucketCounts) OVER w),\n                        CAST(BucketCounts AS Array(Int64))\n                    ) AS delta_arr,\n                    multiIf(\n                        AggregationTemporality = 1, toInt64(Count),\n                        Count >= lagInFrame(Count, 1, Count) OVER w, toInt64(Count) - toInt64(lagInFrame(Count, 1, Count) OVER w),\n                        toInt64(Count)\n                    ) AS delta_cnt\n                FROM otel.otel_metrics_histogram\n                WHERE MetricName = 'vllm:request_queue_time_seconds'\n                  AND (replace('${model_name}', '__all__', '') = '' OR Attributes['model_name'] = replace('${model_name}', '__all__', ''))\n                  AND TimeUnix >= $__fromTime - INTERVAL greatest($__interval_s, 60) SECOND\n                  AND TimeUnix <= $__toTime\n                WINDOW w AS (\n                    PARTITION BY toString(Attributes) ORDER BY TimeUnix\n                    ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING\n                )\n            )\n            WHERE TimeUnix >= $__fromTime\n            GROUP BY t\n        )\n    )\n    ORDER BY t\n)\nORDER BY t",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "spanNulls": true,
+            "showPoints": "always",
+            "pointSize": 4
+          }
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 19,
+      "type": "timeseries",
+      "title": "Requests running / waiting",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT $__timeInterval(TimeUnix) AS t, max(Value) AS running\nFROM otel.otel_metrics_gauge\nWHERE MetricName = 'vllm:num_requests_running' AND $__timeFilter(TimeUnix) AND ('${model_name}' = '__all__' OR Attributes['model_name'] = '${model_name}')\nGROUP BY t ORDER BY t",
+          "pluginVersion": "4.25.0"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT $__timeInterval(TimeUnix) AS t, max(Value) AS waiting\nFROM otel.otel_metrics_gauge\nWHERE MetricName = 'vllm:num_requests_waiting' AND $__timeFilter(TimeUnix) AND ('${model_name}' = '__all__' OR Attributes['model_name'] = '${model_name}')\nGROUP BY t ORDER BY t",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "spanNulls": true,
+            "showPoints": "always",
+            "pointSize": 4
+          }
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 20,
+      "type": "timeseries",
+      "title": "KV cache usage",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 20,
+        "w": 6,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT $__timeInterval(TimeUnix) AS t, max(Value) AS kv_cache_usage\nFROM otel.otel_metrics_gauge\nWHERE MetricName = 'vllm:kv_cache_usage_perc' AND $__timeFilter(TimeUnix) AND ('${model_name}' = '__all__' OR Attributes['model_name'] = '${model_name}')\nGROUP BY t ORDER BY t",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "spanNulls": true,
+            "showPoints": "always",
+            "pointSize": 4
+          },
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "Fraction of KV cache blocks in use (0-1)."
+    },
+    {
+      "id": 21,
+      "type": "timeseries",
+      "title": "Prefix-cache hit rate (increase(hits) / increase(queries))",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 20,
+        "w": 6,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT h.t AS t, if(q.increase = 0, nan, h.increase / q.increase) AS hit_rate\nFROM (\n    SELECT\n        toStartOfInterval(ts, INTERVAL $__interval_s SECOND) AS t,\n        grp,\n        sum(delta) AS increase,\n        increase / $__interval_s AS rate_per_s\n    FROM\n    (\n        SELECT\n            TimeUnix AS ts,\n            Attributes[''] AS grp,\n            multiIf(\n                AggregationTemporality = 1, Value,\n                Value >= lagInFrame(Value, 1, Value) OVER w, Value - lagInFrame(Value, 1, Value) OVER w,\n                Value\n            ) AS delta\n        FROM otel.otel_metrics_sum\n        WHERE MetricName = 'vllm:prefix_cache_hits_total'\n          AND (replace('${model_name}', '__all__', '') = '' OR Attributes['model_name'] = replace('${model_name}', '__all__', ''))\n          AND TimeUnix >= $__fromTime - INTERVAL greatest($__interval_s, 60) SECOND\n          AND TimeUnix <= $__toTime\n        WINDOW w AS (\n            PARTITION BY toString(Attributes) ORDER BY TimeUnix\n            ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING\n        )\n    )\n    WHERE ts >= $__fromTime\n    GROUP BY t, grp\n    ORDER BY t, grp\n) AS h\nINNER JOIN (\n    SELECT\n        toStartOfInterval(ts, INTERVAL $__interval_s SECOND) AS t,\n        grp,\n        sum(delta) AS increase,\n        increase / $__interval_s AS rate_per_s\n    FROM\n    (\n        SELECT\n            TimeUnix AS ts,\n            Attributes[''] AS grp,\n            multiIf(\n                AggregationTemporality = 1, Value,\n                Value >= lagInFrame(Value, 1, Value) OVER w, Value - lagInFrame(Value, 1, Value) OVER w,\n                Value\n            ) AS delta\n        FROM otel.otel_metrics_sum\n        WHERE MetricName = 'vllm:prefix_cache_queries_total'\n          AND (replace('${model_name}', '__all__', '') = '' OR Attributes['model_name'] = replace('${model_name}', '__all__', ''))\n          AND TimeUnix >= $__fromTime - INTERVAL greatest($__interval_s, 60) SECOND\n          AND TimeUnix <= $__toTime\n        WINDOW w AS (\n            PARTITION BY toString(Attributes) ORDER BY TimeUnix\n            ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING\n        )\n    )\n    WHERE ts >= $__fromTime\n    GROUP BY t, grp\n    ORDER BY t, grp\n) AS q ON h.t = q.t AND h.grp = q.grp\nORDER BY t",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "spanNulls": true,
+            "showPoints": "always",
+            "pointSize": 4
+          }
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "Empty (NaN) buckets had no prefix-cache queries."
+    },
+    {
+      "id": 22,
+      "type": "timeseries",
+      "title": "Prompt / generation tokens per second",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT t, rate_per_s AS prompt_tokens_per_s FROM (\n    SELECT\n        toStartOfInterval(ts, INTERVAL $__interval_s SECOND) AS t,\n        grp,\n        sum(delta) AS increase,\n        increase / $__interval_s AS rate_per_s\n    FROM\n    (\n        SELECT\n            TimeUnix AS ts,\n            Attributes[''] AS grp,\n            multiIf(\n                AggregationTemporality = 1, Value,\n                Value >= lagInFrame(Value, 1, Value) OVER w, Value - lagInFrame(Value, 1, Value) OVER w,\n                Value\n            ) AS delta\n        FROM otel.otel_metrics_sum\n        WHERE MetricName = 'vllm:prompt_tokens_total'\n          AND (replace('${model_name}', '__all__', '') = '' OR Attributes['model_name'] = replace('${model_name}', '__all__', ''))\n          AND TimeUnix >= $__fromTime - INTERVAL greatest($__interval_s, 60) SECOND\n          AND TimeUnix <= $__toTime\n        WINDOW w AS (\n            PARTITION BY toString(Attributes) ORDER BY TimeUnix\n            ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING\n        )\n    )\n    WHERE ts >= $__fromTime\n    GROUP BY t, grp\n    ORDER BY t, grp\n)\nORDER BY t",
+          "pluginVersion": "4.25.0"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT t, rate_per_s AS generation_tokens_per_s FROM (\n    SELECT\n        toStartOfInterval(ts, INTERVAL $__interval_s SECOND) AS t,\n        grp,\n        sum(delta) AS increase,\n        increase / $__interval_s AS rate_per_s\n    FROM\n    (\n        SELECT\n            TimeUnix AS ts,\n            Attributes[''] AS grp,\n            multiIf(\n                AggregationTemporality = 1, Value,\n                Value >= lagInFrame(Value, 1, Value) OVER w, Value - lagInFrame(Value, 1, Value) OVER w,\n                Value\n            ) AS delta\n        FROM otel.otel_metrics_sum\n        WHERE MetricName = 'vllm:generation_tokens_total'\n          AND (replace('${model_name}', '__all__', '') = '' OR Attributes['model_name'] = replace('${model_name}', '__all__', ''))\n          AND TimeUnix >= $__fromTime - INTERVAL greatest($__interval_s, 60) SECOND\n          AND TimeUnix <= $__toTime\n        WINDOW w AS (\n            PARTITION BY toString(Attributes) ORDER BY TimeUnix\n            ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING\n        )\n    )\n    WHERE ts >= $__fromTime\n    GROUP BY t, grp\n    ORDER BY t, grp\n)\nORDER BY t",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "spanNulls": true,
+            "showPoints": "always",
+            "pointSize": 4
+          }
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 23,
+      "type": "timeseries",
+      "title": "Preemptions (increase per bucket)",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 28,
+        "w": 6,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT t, increase AS preemptions FROM (\n    SELECT\n        toStartOfInterval(ts, INTERVAL $__interval_s SECOND) AS t,\n        grp,\n        sum(delta) AS increase,\n        increase / $__interval_s AS rate_per_s\n    FROM\n    (\n        SELECT\n            TimeUnix AS ts,\n            Attributes[''] AS grp,\n            multiIf(\n                AggregationTemporality = 1, Value,\n                Value >= lagInFrame(Value, 1, Value) OVER w, Value - lagInFrame(Value, 1, Value) OVER w,\n                Value\n            ) AS delta\n        FROM otel.otel_metrics_sum\n        WHERE MetricName = 'vllm:num_preemptions_total'\n          AND (replace('${model_name}', '__all__', '') = '' OR Attributes['model_name'] = replace('${model_name}', '__all__', ''))\n          AND TimeUnix >= $__fromTime - INTERVAL greatest($__interval_s, 60) SECOND\n          AND TimeUnix <= $__toTime\n        WINDOW w AS (\n            PARTITION BY toString(Attributes) ORDER BY TimeUnix\n            ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING\n        )\n    )\n    WHERE ts >= $__fromTime\n    GROUP BY t, grp\n    ORDER BY t, grp\n)\nORDER BY t",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "spanNulls": true,
+            "showPoints": "always",
+            "pointSize": 4
+          }
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "vllm:num_preemptions_total; 0 unless the KV cache ran out."
+    },
+    {
+      "id": 24,
+      "type": "timeseries",
+      "title": "Requests finished (increase per bucket, by reason)",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 28,
+        "w": 6,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT t, grp AS series, increase AS requests FROM (\n    SELECT\n        toStartOfInterval(ts, INTERVAL $__interval_s SECOND) AS t,\n        grp,\n        sum(delta) AS increase,\n        increase / $__interval_s AS rate_per_s\n    FROM\n    (\n        SELECT\n            TimeUnix AS ts,\n            Attributes['finished_reason'] AS grp,\n            multiIf(\n                AggregationTemporality = 1, Value,\n                Value >= lagInFrame(Value, 1, Value) OVER w, Value - lagInFrame(Value, 1, Value) OVER w,\n                Value\n            ) AS delta\n        FROM otel.otel_metrics_sum\n        WHERE MetricName = 'vllm:request_success_total'\n          AND (replace('${model_name}', '__all__', '') = '' OR Attributes['model_name'] = replace('${model_name}', '__all__', ''))\n          AND TimeUnix >= $__fromTime - INTERVAL greatest($__interval_s, 60) SECOND\n          AND TimeUnix <= $__toTime\n        WINDOW w AS (\n            PARTITION BY toString(Attributes) ORDER BY TimeUnix\n            ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING\n        )\n    )\n    WHERE ts >= $__fromTime\n    GROUP BY t, grp\n    ORDER BY t, grp\n)\nORDER BY t",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "spanNulls": true,
+            "showPoints": "always",
+            "pointSize": 4
+          }
+        },
+        "overrides": []
+      },
+      "options": {}
+    }
+  ]
+}
