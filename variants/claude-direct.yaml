@@ -1,0 +1,18 @@
+# Claude Code against Anthropic with the subscription login.
+schema: 0
+name: claude-direct
+agent:
+  name: claude-code
+  version: 2.1.332
+model:
+  name: default
+  quant: none
+  source: anthropic
+serving:
+  stack: hosted
+  flags: {}
+gateway:
+  route: direct
+config:
+  profile: direct
+  inputs: {}
