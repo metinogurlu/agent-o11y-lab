@@ -30,6 +30,25 @@ processors:
   batch:
     timeout: 5s
 
+  # LiteLLM copies Claude Code's request metadata (user_id JSON: device id, account uuid,
+  # session id) into span/metric attributes. Lift the session id (and variant id from the
+  # X-Variant-Id header), then drop the raw JSON so device/account ids are never stored.
+  transform/litellm:
+    error_mode: ignore
+    trace_statements:
+      - context: span
+        statements:
+          - set(attributes["session.id"], ExtractPatterns(attributes["metadata.requester_metadata"], "session_id[^0-9a-f]+(?P<sid>[0-9a-f-]{36})")["sid"]) where resource.attributes["service.name"] == "litellm" and attributes["metadata.requester_metadata"] != nil
+          - set(attributes["variant.id"], ExtractPatterns(attributes["metadata.requester_custom_headers"], "x-variant-id.{4}(?P<v>[^']+)")["v"]) where resource.attributes["service.name"] == "litellm" and attributes["metadata.requester_custom_headers"] != nil
+          - delete_key(attributes, "metadata.requester_metadata") where resource.attributes["service.name"] == "litellm"
+          - delete_key(attributes, "metadata.user_api_key_end_user_id") where resource.attributes["service.name"] == "litellm"
+    metric_statements:
+      - context: datapoint
+        statements:
+          - set(attributes["session.id"], ExtractPatterns(attributes["metadata.requester_metadata"], "session_id[^0-9a-f]+(?P<sid>[0-9a-f-]{36})")["sid"]) where resource.attributes["service.name"] == "litellm" and attributes["metadata.requester_metadata"] != nil
+          - delete_key(attributes, "metadata.requester_metadata") where resource.attributes["service.name"] == "litellm"
+          - delete_key(attributes, "metadata.user_api_key_end_user_id") where resource.attributes["service.name"] == "litellm"
+
 exporters:
   clickhouse:
     endpoint: tcp://clickhouse:9000
@@ -52,11 +71,11 @@ service:
   pipelines:
     traces:
       receivers: [otlp]
-      processors: [memory_limiter, batch]
+      processors: [memory_limiter, transform/litellm, batch]
       exporters: [clickhouse]
     metrics:
       receivers: [otlp, prometheus]
-      processors: [memory_limiter, batch]
+      processors: [memory_limiter, transform/litellm, batch]
       exporters: [clickhouse]
     logs:
       receivers: [otlp]

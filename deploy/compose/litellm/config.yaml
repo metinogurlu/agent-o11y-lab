@@ -43,7 +43,10 @@ router_settings:
 
 litellm_settings:
   drop_params: true
-  # Telemetry callbacks are added in M3-E2.
+  # Spans and metrics go to the Collector over OTLP (env in docker-compose.yml).
+  callbacks: ["otel"]
+  # Privacy: replace prompt/response content with "redacted-by-litellm" in every callback.
+  turn_off_message_logging: true
 
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY

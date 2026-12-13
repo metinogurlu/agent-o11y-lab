@@ -32,3 +32,18 @@ def test_no_literal_secrets(name: str) -> None:
     for key, value in env.items():
         if re.search(r"PASSWORD|SECRET|TOKEN|KEY", key):
             assert str(value).startswith("${") and ":?" in str(value), key
+
+
+def test_litellm_telemetry_and_privacy() -> None:
+    cfg = yaml.safe_load((COMPOSE.parent / "litellm" / "config.yaml").read_text())
+    assert "otel" in cfg["litellm_settings"]["callbacks"]
+    assert cfg["litellm_settings"]["turn_off_message_logging"] is True
+    env = SERVICES["litellm"]["environment"]
+    assert env["OTEL_ENDPOINT"] == "http://otel-collector:4318"
+    assert env["OTEL_SERVICE_NAME"] == "litellm"
+
+
+def test_collector_strips_client_identity_from_litellm_signals() -> None:
+    text = (COMPOSE.parent / "otel-collector" / "config.yaml").read_text()
+    assert text.count("transform/litellm") >= 3  # definition + traces + metrics pipelines
+    assert 'delete_key(attributes, "metadata.requester_metadata")' in text
