@@ -72,6 +72,47 @@ Plus ~1 GB for the API server process. Both stay within the ~24 GB target, leavi
 with 4 GiB); the 35B-A3B fits a 64K sequence in 2 GiB (the hybrid layout keeps KV small
 for this model).
 
+## Claude Code against the local server
+
+The `lab` profile ([`profiles/`](../profiles/README.md)) points Claude Code at this server.
+
+```sh
+serving/serve.sh qwen3.6-35b-a3b      # in one shell, then serving/health.sh
+scripts/smoke-lab.sh qwen3.6-35b-a3b  # headless Claude Code fixes a two-file bug
+```
+
+`smoke-lab.sh` uses a throwaway Claude config dir (no user settings, MCP servers or login),
+refuses non-local endpoints and keeps the stream-json log in `runs/smoke-lab/`. Both models pass
+(35B-A3B in about 25 s, 27B in about 3 min, one run each). Two client settings are needed:
+
+- `CLAUDE_CODE_EFFORT_LEVEL=medium`: Qwen3.8's chat template answers Claude Code's default
+  `high` effort with HTTP 400.
+- `CLAUDE_CODE_MAX_OUTPUT_TOKENS=8192`: prompt plus requested output must fit 65536 tokens.
+  Claude Code does not know the server's window, so long sessions can still overflow it.
+
+The WebSearch tool does not work (server-side tools are rejected with HTTP 400).
+
+## Prefix caching with Claude Code
+
+Method: read `vllm:prefix_cache_queries_total` and `vllm:prefix_cache_hits_total` from
+`/metrics` before and after, and take the difference. Qwen3.6-35B-A3B, measured 2026-12-13:
+
+| Traffic | Prompt tokens queried | Tokens hit | Hit share |
+|---|---|---|---|
+| one `smoke-lab.sh` run, 5 requests (fresh server) | 31299 | 22176 | 71% |
+| a second run, same server | 31866 | 22176 | 70% |
+| `aol bench serve`, unique 24K-token prompt | about 23800 | 0 | 0% |
+| `aol bench serve`, repeated 24K-token prefix | 23728 | 23232 | 98% |
+
+The prompt grew from about 5.0K to 7.2K tokens over the turns of the first run, so the hits mean
+that later turns reused earlier ones. Hits came in multiples of 1056 tokens, so short prompts
+may not hit at all. Effect on latency: see [benchmarks.md](benchmarks.md).
+
+vLLM warns that these chat templates require system-first ordering, so inline system messages
+in `/v1/messages` requests (Claude Code's per-turn reminders) are merged into the leading system
+prompt. Each new one changes the prefix and the rest of the conversation misses the cache. A
+chat template that accepts non-leading system messages would avoid this (not done yet).
+
 ## Observability findings (Q4 part 1)
 
 Command: `curl localhost:8000/metrics` against both models.
