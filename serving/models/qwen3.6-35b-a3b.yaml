@@ -1,0 +1,16 @@
+# Qwen3.6-35B-A3B (MoE, ~3B active): fast daily model.
+name: qwen3.6-35b-a3b
+hf_repo: mlx-community/Qwen3.6-35B-A3B-4bit
+revision: 38740b847e4cb78f352aba30aa41c76e08e6eb46
+base_model: Qwen/Qwen3.6-35B-A3B
+license: Apache-2.0
+quant: mlx-4bit
+size_gb: 20.4
+served_name: qwen3.6-35b-a3b
+max_model_len: 65536
+max_num_batched_tokens: 8192
+tool_call_parser: qwen3_coder
+reasoning_parser: qwen3
+# Explicit KV cache so model + KV + overhead stays near 24 GB.
+kv_cache_memory_bytes: 2147483648
+extra_flags: []

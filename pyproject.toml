@@ -8,6 +8,7 @@ authors = [{ name = "Metin Ogurlu" }]
 requires-python = ">=3.12"
 dependencies = [
     "click>=8.1",
+    "pyyaml>=6.0.4",
 ]
 
 [project.scripts]
