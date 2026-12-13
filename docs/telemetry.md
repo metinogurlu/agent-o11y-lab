@@ -161,6 +161,13 @@ Details:
   `cost.usage` on the lab profile as a relative number.
 - The client prints `unrecognized_model` for the local served name; it is harmless.
 
+### Gateway signals (LiteLLM)
+
+On the lab profile LiteLLM adds `ServiceName='litellm'` spans and metrics to the same tables, joined
+to Claude Code by `TraceId` (traceparent) and `session.id`. Where each key lands, the privacy check
+(no prompt text, no device/account ids), cost and the vLLM trace caveat are in
+[gateway.md](gateway.md#telemetry).
+
 ### Q3: do beta traces work?
 
 Yes, in headless `-p` mode, on this account, without any allowlisting.
