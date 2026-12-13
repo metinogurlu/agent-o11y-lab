@@ -1,0 +1,17 @@
+<!-- Small-footprint tuning for a laptop (container limit 1.5 GB). -->
+<clickhouse>
+    <max_server_memory_usage_to_ram_ratio>0.8</max_server_memory_usage_to_ram_ratio>
+    <mark_cache_size>134217728</mark_cache_size>
+    <uncompressed_cache_size>0</uncompressed_cache_size>
+    <index_mark_cache_size>0</index_mark_cache_size>
+    <background_schedule_pool_size>8</background_schedule_pool_size>
+    <max_concurrent_queries>40</max_concurrent_queries>
+    <!-- Internal system log tables are large and unneeded here. -->
+    <trace_log remove="1"/>
+    <text_log remove="1"/>
+    <metric_log remove="1"/>
+    <asynchronous_metric_log remove="1"/>
+    <query_thread_log remove="1"/>
+    <processors_profile_log remove="1"/>
+    <opentelemetry_span_log remove="1"/>
+</clickhouse>

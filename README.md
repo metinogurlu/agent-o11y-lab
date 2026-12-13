@@ -4,6 +4,10 @@ A model-agnostic lab for running coding agents (Claude Code and others) against 
 
 > **Status: work in progress.** The repository is being built module by module; expect empty directories and missing pieces.
 
+## Quickstart
+
+`cp deploy/compose/.env.example deploy/compose/.env`, set the passwords, then `make up` (telemetry stack; see [docs/telemetry.md](docs/telemetry.md)).
+
 ## License
 
 [Apache-2.0](LICENSE)
