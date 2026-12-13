@@ -132,6 +132,9 @@ Prompt, response and tool content are not exported. These flags are all off, and
 
 To opt in for a local debugging run, `export` them (commented-out example lines are in the profile)
 after sourcing the profile. Do not commit them and do not enable them against a shared store.
+Note: Claude Code also attaches `user.email`, `user.account_uuid` and `organization.id` to events when
+logged in with an account (the `direct` profile). They stay in the local store; do not share ClickHouse
+dumps or screenshots that show them.
 Verified: with the defaults the `interaction` span attribute `user_prompt` is `<REDACTED>` and
 `tool_result` events carry only sizes (`tool_input_size_bytes`, `tool_result_size_bytes`).
 
@@ -182,7 +185,8 @@ Not tested:
   `scripts/verify-session.sh latest`.
 - Detailed beta tracing (`ENABLE_BETA_TRACING_DETAILED`, `BETA_TRACING_ENDPOINT`): debug-only, ships
   content, may need org allowlisting; skipped on purpose.
-- `direct` profile traces: deferred (see below); the env is identical, only the model backend differs.
+- `direct` profile: verified on one session (`claude_code.interaction` and `llm_request` spans arrive with
+  `profile=direct`); the env is identical to `lab`, only the model backend differs.
 
 Fallback if traces ever stop arriving: events + metrics joined on `session.id` (all three signals
 carry it), which already gives per-request tokens, cost, latency and tool results. Debug exporter
@@ -201,7 +205,9 @@ login: it refuses a non-local base URL and runs with a throwaway `CLAUDE_CONFIG_
 
 ### Direct profile run (manual)
 
-The `direct` profile uses the subscription login, so it is run by hand, once:
+The `direct` profile uses the subscription login, so it is run by hand. `latest` resolves from the
+metrics table, which exports later than logs: right after a run, pass the session id instead.
+Verified once; the session carries `profile=direct`, metrics, events and spans.
 
 ```sh
 set -a; source profiles/direct.env; set +a
@@ -303,8 +309,8 @@ above and the vLLM metric list in [serving.md](serving.md#observability-findings
   in the lab sessions, so it has only been checked to execute, not against real error rows.
 - Preemptions and queue length are zero in the lab sessions (single user); the panels execute but only
   show flat lines.
-- The `direct` profile has not been run (subscription), so the dashboards were not checked against
-  Anthropic model names or real costs.
+- The dashboards were checked mainly against `lab` data; one `direct` session exists, so Anthropic
+  model names and cost panels have seen very little real data.
 - The per-session table uses `claude_code.*` metrics only; sessions whose metrics were not exported
   (process killed before the first export) will not appear there.
 - Quantiles merge all series of a metric with the same bounds; several engines (`engine` label) are
