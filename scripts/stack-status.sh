@@ -19,7 +19,7 @@ fi
 
 rc=0
 "${compose[@]}" ps --format 'table {{.Service}}\t{{.Status}}'
-for svc in clickhouse grafana; do
+for svc in clickhouse grafana litellm; do
   h=$("${compose[@]}" ps --format '{{.Health}}' "$svc")
   [ "$h" = healthy ] || { echo "UNHEALTHY: $svc ($h)" >&2; rc=1; }
 done

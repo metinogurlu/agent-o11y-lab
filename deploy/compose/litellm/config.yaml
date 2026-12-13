@@ -1,0 +1,49 @@
+# LiteLLM proxy config. Local model tiers only (no hosted provider, no provider keys).
+# One model is served at a time (serving/serve.sh); the other entry is just a config line.
+# `model_name` must equal the name Claude Code requests (ANTHROPIC_DEFAULT_*_MODEL).
+# /v1/messages is forwarded natively to the vLLM server (no translation).
+
+model_list:
+  - model_name: qwen3.6-35b-a3b
+    litellm_params:
+      model: hosted_vllm/qwen3.6-35b-a3b
+      api_base: http://host.docker.internal:8000/v1
+      api_key: none
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+    model_info:
+      supported_endpoints: ["/v1/chat/completions", "/v1/messages"]
+
+  - model_name: qwen3.8-27b
+    litellm_params:
+      model: hosted_vllm/qwen3.8-27b
+      api_base: http://host.docker.internal:8000/v1
+      api_key: none
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+    model_info:
+      supported_endpoints: ["/v1/chat/completions", "/v1/messages"]
+
+  # Dummy primary tier for the fallback test: port 9 is closed, so the connection
+  # fails at once and the router falls back to the local model.
+  # A real hosted tier would replace this entry (model, api_base, api_key from env).
+  - model_name: dummy-primary
+    litellm_params:
+      model: openai/dummy
+      api_base: http://host.docker.internal:9/v1
+      api_key: none
+    model_info:
+      supported_endpoints: ["/v1/chat/completions", "/v1/messages"]
+
+router_settings:
+  num_retries: 0
+  cooldown_time: 1
+  fallbacks:
+    - dummy-primary: ["qwen3.6-35b-a3b"]
+
+litellm_settings:
+  drop_params: true
+  # Telemetry callbacks are added in M3-E2.
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY

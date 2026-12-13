@@ -84,3 +84,26 @@ services:
       timeout: 3s
       retries: 30
       start_period: 30s
+
+  litellm:
+    # ghcr.io/berriai/litellm:v1.112.5, cosign-verified 2026-12-13 (make verify-images).
+    # No database: master key only, no virtual keys, no provider keys.
+    image: ghcr.io/berriai/litellm:v1.112.5@sha256:76cffb2f0a7f05588fb8327b081225e2f7aa5c6db98fa5efef5fb62f33efe022
+    mem_limit: 1536m
+    restart: unless-stopped
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?set LITELLM_MASTER_KEY in deploy/compose/.env}
+      # Telemetry (OTLP to the Collector) is wired in M3-E2.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:4000:4000"
+    volumes:
+      - ./litellm/config.yaml:/app/config.yaml:ro
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness', timeout=3).status == 200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
