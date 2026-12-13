@@ -1,0 +1,15 @@
+# Qwen3.8-27B (dense hybrid Gated DeltaNet + attention): quality model, slower prefill.
+name: qwen3.8-27b
+hf_repo: mlx-community/Qwen3.8-27B-4bit
+revision: b935172e4bb5dcd0543774a34748fb92422e3027
+base_model: Qwen/Qwen3.8-27B
+license: Apache-2.0
+quant: mlx-4bit
+size_gb: 16.1
+served_name: qwen3.8-27b
+max_model_len: 65536
+max_num_batched_tokens: 8192
+tool_call_parser: qwen3_coder
+reasoning_parser: qwen3
+kv_cache_memory_bytes: 4831838208
+extra_flags: []
