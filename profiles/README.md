@@ -16,3 +16,7 @@ set -a; source profiles/direct.env; set +a   # back to the subscription login
 
 The dummy key must never reach the `direct` profile: always source `direct.env` (or open a new
 shell) when switching back. `tests/test_profiles.py` checks this.
+
+Both profiles also turn Claude Code telemetry on (OTLP to the local Collector). They differ only in
+the `profile=` resource attribute. Set `VARIANT_ID` first (`eval "$(aol variant env variants/<name>.yaml)"`)
+to tag signals; content logging stays off. See `docs/telemetry.md`.
