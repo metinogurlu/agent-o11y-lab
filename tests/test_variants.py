@@ -85,3 +85,14 @@ def test_variant_env_output() -> None:
     assert f"export VARIANT_ID={vid}" in res.output
     assert f'OTEL_RESOURCE_ATTRIBUTES="{resource_attributes(load_spec(f))}"' in res.output
     assert "profile=lab" in res.output
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"), [("local-35b-a3b", "9babba7946"), ("local-27b", None)]
+)
+def test_lab_variant_ids_are_pinned(name: str, expected: str | None) -> None:
+    """Changing a spec changes its id; the pinned ids are the ones documented in docs/evals.md."""
+    vid = variant_id(load_spec(VARIANTS / f"{name}.yaml"))
+    assert len(vid) == 10
+    if expected:
+        assert vid == expected
