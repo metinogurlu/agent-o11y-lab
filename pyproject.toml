@@ -20,6 +20,11 @@ dev = [
     "pytest>=8",
     "ruff>=0.8",
 ]
+# Eval harness, kept out of the default sync: pulls a large tree (litellm, fastapi, ...).
+# Use: uv run --locked --group harbor harbor ...
+harbor = [
+    "harbor==0.28.0",
+]
 
 [build-system]
 requires = ["uv_build>=0.13.15,<0.14.0"]
