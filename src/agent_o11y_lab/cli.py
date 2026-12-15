@@ -8,6 +8,7 @@ import click
 
 from agent_o11y_lab import __version__
 from agent_o11y_lab.bench import format_table, run_bench
+from agent_o11y_lab.datasets import check as check_datasets
 from agent_o11y_lab.profiles import PROFILES, apply_code, status
 from agent_o11y_lab.serving import list_models, load_manifest, vllm_argv
 from agent_o11y_lab.variants import load_spec, resource_attributes, variant_id
@@ -115,3 +116,20 @@ def profile_status() -> None:
     """Report which profile the current environment looks like (never prints the token)."""
     for key, value in status(os.environ).items():
         click.echo(f"{key}: {value}")
+
+
+@main.group()
+def dataset() -> None:
+    """Versioned eval datasets (evals/datasets/)."""
+
+
+@dataset.command("check")
+@click.option("--base-ref", help="Also compare with the manifests on this git ref.")
+def dataset_check(base_ref: str | None) -> None:
+    """Fail if a published dataset version changed."""
+    errors = check_datasets(base_ref=base_ref)
+    for line in errors:
+        click.echo(line, err=True)
+    if errors:
+        raise click.ClickException("published dataset versions must never change")
+    click.echo("datasets ok")
