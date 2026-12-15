@@ -1,9 +1,9 @@
 # Local and CI entry points. `make verify` is what CI runs.
 UV_RUN := uv run --locked
 
-.PHONY: verify lint fmt test check-ignore hooks up down status logs selftest dashboards check-dashboards verify-images
+.PHONY: verify lint fmt test check-ignore check-datasets hooks up down status logs selftest dashboards check-dashboards verify-images
 
-verify: lint test check-ignore
+verify: lint test check-ignore check-datasets
 
 lint:
 	$(UV_RUN) ruff check .
@@ -18,6 +18,9 @@ test:
 
 check-ignore:
 	scripts/check-ignore.sh
+
+check-datasets:
+	scripts/check-datasets.sh
 
 hooks:
 	$(UV_RUN) pre-commit install

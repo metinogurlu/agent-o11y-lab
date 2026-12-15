@@ -1,0 +1,25 @@
+# Claude Code on a local Qwen3.8-27B (vllm-metal), lab profile.
+schema: 0
+name: local-27b
+agent:
+  name: claude-code
+  version: 2.1.332
+model:
+  name: qwen3.8-27b
+  quant: mlx-4bit
+  source: local
+serving:
+  stack: vllm-metal
+  flags:
+    max_model_len: 65536
+    max_num_batched_tokens: 8192
+    tool_call_parser: qwen3_coder
+    reasoning_parser: qwen3
+    kv_cache_memory_bytes: 4831838208
+gateway:
+  route: direct
+config:
+  profile: lab
+  inputs:
+    effort_level: medium
+    max_output_tokens: 8192

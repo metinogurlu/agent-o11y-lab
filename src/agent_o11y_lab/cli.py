@@ -8,6 +8,8 @@ import click
 
 from agent_o11y_lab import __version__
 from agent_o11y_lab.bench import format_table, run_bench
+from agent_o11y_lab.datasets import check as check_datasets
+from agent_o11y_lab.evals import start_run
 from agent_o11y_lab.profiles import PROFILES, apply_code, status
 from agent_o11y_lab.serving import list_models, load_manifest, vllm_argv
 from agent_o11y_lab.variants import load_spec, resource_attributes, variant_id
@@ -115,3 +117,42 @@ def profile_status() -> None:
     """Report which profile the current environment looks like (never prints the token)."""
     for key, value in status(os.environ).items():
         click.echo(f"{key}: {value}")
+
+
+@main.group()
+def dataset() -> None:
+    """Versioned eval datasets (evals/datasets/)."""
+
+
+@dataset.command("check")
+@click.option("--base-ref", help="Also compare with the manifests on this git ref.")
+def dataset_check(base_ref: str | None) -> None:
+    """Fail if a published dataset version changed."""
+    errors = check_datasets(base_ref=base_ref)
+    for line in errors:
+        click.echo(line, err=True)
+    if errors:
+        raise click.ClickException("published dataset versions must never change")
+    click.echo("datasets ok")
+
+
+@main.group("eval")
+def eval_group() -> None:
+    """Eval runs (Harbor)."""
+
+
+@eval_group.command("run")
+@click.option("--dataset", required=True, help="Dataset ref, e.g. bench@v1.")
+@click.option("--variant", required=True, help="Variant name (variants/<name>.yaml) or file path.")
+@click.option(
+    "--k", default=1, show_default=True, type=click.IntRange(min=1), help="Trials per task."
+)
+@click.option("--limit", type=click.IntRange(min=1), help="Only the first N tasks of the dataset.")
+def eval_run(dataset: str, variant: str, k: int, limit: int | None) -> None:
+    """Run a dataset version with a variant through Harbor into runs/<run_id>/."""
+    try:
+        run_id, code = start_run(dataset, variant, k, limit, log=click.echo)
+    except (FileNotFoundError, ValueError, RuntimeError) as e:
+        raise click.ClickException(str(e)) from e
+    click.echo(f"run {run_id}: harbor exit {code}; inspect with: harbor view runs/{run_id}")
+    raise SystemExit(code)
