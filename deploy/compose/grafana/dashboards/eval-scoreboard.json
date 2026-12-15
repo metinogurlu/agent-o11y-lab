@@ -1,0 +1,210 @@
+{
+  "uid": "aol-eval-scoreboard",
+  "title": "Eval scoreboard",
+  "description": "Ingested eval runs (aol eval ingest): pass@1 with bootstrap CI, time and tokens per solved task. Not tied to the time picker. Small task counts are underpowered: see docs/evals.md.",
+  "tags": [
+    "agent-o11y-lab"
+  ],
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "30s",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timepicker": {},
+  "templating": {
+    "list": [
+      {
+        "name": "dataset",
+        "label": "dataset",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "query": "SELECT DISTINCT dataset FROM otel.eval_runs ORDER BY 1",
+        "definition": "SELECT DISTINCT dataset FROM otel.eval_runs ORDER BY 1",
+        "refresh": 2,
+        "sort": 1,
+        "multi": false,
+        "includeAll": true,
+        "current": {
+          "text": "All",
+          "value": "__all__"
+        },
+        "allValue": "__all__"
+      }
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "panels": [
+    {
+      "id": 34,
+      "type": "barchart",
+      "title": "pass@1 per variant with 95% CI (bars: estimate, low, high)",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 10,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH latest AS (\n  SELECT variant_id, dataset, argMax(run_id, created_at) AS run_id\n  FROM otel.eval_runs FINAL WHERE (replace('${dataset}', '__all__', '') = '' OR dataset = replace('${dataset}', '__all__', ''))\n  GROUP BY variant_id, dataset\n), per_task AS (\n  SELECT r.variant_id AS variant_id, r.task AS task, avg(r.passed) AS rate,\n    sum(r.agent_s + r.verifier_s) AS secs, sum(r.input_tokens + r.output_tokens) AS tokens,\n    sum(r.passed) AS solved, count() AS trials\n  FROM otel.eval_results AS r FINAL INNER JOIN latest AS l ON r.run_id = l.run_id\n  GROUP BY variant_id, task\n), per_variant AS (\n  SELECT variant_id, arraySort(groupArray(rate)) AS rates, length(rates) AS n,\n    sum(solved) AS solved, sum(trials) AS trials, sum(secs) AS secs, sum(tokens) AS tokens\n  FROM per_task GROUP BY variant_id\n),\n boot AS (SELECT p.variant_id AS variant_id, arraySort(arrayMap(b -> arraySum(arrayMap(i -> p.rates[1 + cityHash64(b, i) % p.n], range(p.n))) / p.n, range(1000))) AS b FROM per_variant AS p LEFT JOIN otel.variants AS v FINAL ON v.variant_id = p.variant_id)\nSELECT coalesce(nullIf(v.name, ''), p.variant_id) AS variant,\n  round(100 * arrayAvg(p.rates), 1) AS pass_at_1,\n  round(100 * boot.b[26], 1) AS ci_low,\n  round(100 * boot.b[975], 1) AS ci_high\nFROM per_variant AS p LEFT JOIN otel.variants AS v FINAL ON v.variant_id = p.variant_id\nINNER JOIN boot ON boot.variant_id = p.variant_id\nORDER BY variant",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "options": {
+        "xField": "variant",
+        "showValue": "auto",
+        "legend": {
+          "showLegend": true
+        }
+      },
+      "description": "pass@1 = mean over tasks of the per-task pass rate. The CI is a percentile bootstrap over TASKS (1000 resamples, hash-seeded so it is stable); `aol eval report` uses 10000 resamples, so the last digit can differ. Latest run per variant. With few tasks the interval is wide: that is the point."
+    },
+    {
+      "id": 35,
+      "type": "table",
+      "title": "Scoreboard (latest run per variant)",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 10,
+        "y": 0,
+        "w": 14,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH latest AS (\n  SELECT variant_id, dataset, argMax(run_id, created_at) AS run_id\n  FROM otel.eval_runs FINAL WHERE (replace('${dataset}', '__all__', '') = '' OR dataset = replace('${dataset}', '__all__', ''))\n  GROUP BY variant_id, dataset\n), per_task AS (\n  SELECT r.variant_id AS variant_id, r.task AS task, avg(r.passed) AS rate,\n    sum(r.agent_s + r.verifier_s) AS secs, sum(r.input_tokens + r.output_tokens) AS tokens,\n    sum(r.passed) AS solved, count() AS trials\n  FROM otel.eval_results AS r FINAL INNER JOIN latest AS l ON r.run_id = l.run_id\n  GROUP BY variant_id, task\n), per_variant AS (\n  SELECT variant_id, arraySort(groupArray(rate)) AS rates, length(rates) AS n,\n    sum(solved) AS solved, sum(trials) AS trials, sum(secs) AS secs, sum(tokens) AS tokens\n  FROM per_task GROUP BY variant_id\n),\n boot AS (SELECT p.variant_id AS variant_id, arraySort(arrayMap(b -> arraySum(arrayMap(i -> p.rates[1 + cityHash64(b, i) % p.n], range(p.n))) / p.n, range(1000))) AS b FROM per_variant AS p LEFT JOIN otel.variants AS v FINAL ON v.variant_id = p.variant_id)\nSELECT coalesce(nullIf(v.name, ''), p.variant_id) AS variant, p.n AS tasks, p.trials AS trials, p.solved AS solved,\n  round(100 * arrayAvg(p.rates), 1) AS `pass@1 %`,\n  concat(toString(round(100 * boot.b[26])), ' to ', toString(round(100 * boot.b[975]))) AS `95% CI (bootstrap over tasks)`\nFROM per_variant AS p LEFT JOIN otel.variants AS v FINAL ON v.variant_id = p.variant_id\nINNER JOIN boot ON boot.variant_id = p.variant_id\nORDER BY variant",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 36,
+      "type": "barchart",
+      "title": "Wall-clock per solved task (agent + verifier, minutes)",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH latest AS (\n  SELECT variant_id, dataset, argMax(run_id, created_at) AS run_id\n  FROM otel.eval_runs FINAL WHERE (replace('${dataset}', '__all__', '') = '' OR dataset = replace('${dataset}', '__all__', ''))\n  GROUP BY variant_id, dataset\n), per_task AS (\n  SELECT r.variant_id AS variant_id, r.task AS task, avg(r.passed) AS rate,\n    sum(r.agent_s + r.verifier_s) AS secs, sum(r.input_tokens + r.output_tokens) AS tokens,\n    sum(r.passed) AS solved, count() AS trials\n  FROM otel.eval_results AS r FINAL INNER JOIN latest AS l ON r.run_id = l.run_id\n  GROUP BY variant_id, task\n), per_variant AS (\n  SELECT variant_id, arraySort(groupArray(rate)) AS rates, length(rates) AS n,\n    sum(solved) AS solved, sum(trials) AS trials, sum(secs) AS secs, sum(tokens) AS tokens\n  FROM per_task GROUP BY variant_id\n)\nSELECT coalesce(nullIf(v.name, ''), p.variant_id) AS variant,\n  if(p.solved = 0, NULL, round(p.secs / p.solved / 60, 1)) AS minutes_per_solved_task\nFROM per_variant AS p LEFT JOIN otel.variants AS v FINAL ON v.variant_id = p.variant_id\nORDER BY variant",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "m"
+        },
+        "overrides": []
+      },
+      "options": {
+        "xField": "variant",
+        "showValue": "auto",
+        "legend": {
+          "showLegend": true
+        }
+      },
+      "description": "Agent plus verifier time of all trials (failures and timeouts included) divided by solved trials. Agent install and container start excluded."
+    },
+    {
+      "id": 37,
+      "type": "barchart",
+      "title": "Tokens per solved task (input + output)",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 9,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "WITH latest AS (\n  SELECT variant_id, dataset, argMax(run_id, created_at) AS run_id\n  FROM otel.eval_runs FINAL WHERE (replace('${dataset}', '__all__', '') = '' OR dataset = replace('${dataset}', '__all__', ''))\n  GROUP BY variant_id, dataset\n), per_task AS (\n  SELECT r.variant_id AS variant_id, r.task AS task, avg(r.passed) AS rate,\n    sum(r.agent_s + r.verifier_s) AS secs, sum(r.input_tokens + r.output_tokens) AS tokens,\n    sum(r.passed) AS solved, count() AS trials\n  FROM otel.eval_results AS r FINAL INNER JOIN latest AS l ON r.run_id = l.run_id\n  GROUP BY variant_id, task\n), per_variant AS (\n  SELECT variant_id, arraySort(groupArray(rate)) AS rates, length(rates) AS n,\n    sum(solved) AS solved, sum(trials) AS trials, sum(secs) AS secs, sum(tokens) AS tokens\n  FROM per_task GROUP BY variant_id\n)\nSELECT coalesce(nullIf(v.name, ''), p.variant_id) AS variant,\n  if(p.solved = 0, NULL, round(p.tokens / p.solved)) AS tokens_per_solved_task\nFROM per_variant AS p LEFT JOIN otel.variants AS v FINAL ON v.variant_id = p.variant_id\nORDER BY variant",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "xField": "variant",
+        "showValue": "auto",
+        "legend": {
+          "showLegend": true
+        }
+      },
+      "description": "Tokens of all trials divided by solved trials. Local models cost 0 USD, so tokens stand in for cost. Input tokens count every turn of the context."
+    }
+  ]
+}

@@ -820,12 +820,146 @@ def gateway() -> dict:
     )
 
 
+# --- Eval scoreboard -------------------------------------------------------------------------
+
+BOOTSTRAP = 1000  # resamples in SQL (aol eval report uses 10000 with a Python RNG)
+
+
+def eval_latest() -> str:
+    """CTE: the latest ingested run per variant (and dataset), optionally of one dataset."""
+    ds = var("dataset")
+    return (
+        "WITH latest AS (\n"
+        "  SELECT variant_id, dataset, argMax(run_id, created_at) AS run_id\n"
+        "  FROM otel.eval_runs FINAL WHERE ({ds} = '' OR dataset = {ds})\n"
+        "  GROUP BY variant_id, dataset\n), "
+        "per_task AS (\n"
+        "  SELECT r.variant_id AS variant_id, r.task AS task, avg(r.passed) AS rate,\n"
+        "    sum(r.agent_s + r.verifier_s) AS secs, sum(r.input_tokens + r.output_tokens) AS tokens,\n"
+        "    sum(r.passed) AS solved, count() AS trials\n"
+        "  FROM otel.eval_results AS r FINAL INNER JOIN latest AS l ON r.run_id = l.run_id\n"
+        "  GROUP BY variant_id, task\n), "
+        "per_variant AS (\n"
+        "  SELECT variant_id, arraySort(groupArray(rate)) AS rates, length(rates) AS n,\n"
+        "    sum(solved) AS solved, sum(trials) AS trials, sum(secs) AS secs, sum(tokens) AS tokens\n"
+        "  FROM per_task GROUP BY variant_id\n)\n"
+    ).replace("{ds}", ds)
+
+
+EVAL_NAME = "coalesce(nullIf(v.name, ''), p.variant_id)"
+EVAL_FROM = (
+    "FROM per_variant AS p LEFT JOIN otel.variants AS v FINAL ON v.variant_id = p.variant_id"
+)
+EVAL_BOOT = (
+    f"arraySort(arrayMap(b -> arraySum(arrayMap(i -> p.rates[1 + cityHash64(b, i) % p.n], "
+    f"range(p.n))) / p.n, range({BOOTSTRAP})))"
+)
+
+
+def eval_scoreboard() -> dict:
+    lo, hi = int(0.025 * BOOTSTRAP), int(0.975 * BOOTSTRAP)
+    pass_sql = (
+        eval_latest().rstrip("\n")
+        + f",\n boot AS (SELECT p.variant_id AS variant_id, {EVAL_BOOT} AS b {EVAL_FROM})\n"
+        f"SELECT {EVAL_NAME} AS variant,\n"
+        "  round(100 * arrayAvg(p.rates), 1) AS pass_at_1,\n"
+        f"  round(100 * boot.b[{lo + 1}], 1) AS ci_low,\n"
+        f"  round(100 * boot.b[{hi}], 1) AS ci_high\n"
+        f"{EVAL_FROM}\nINNER JOIN boot ON boot.variant_id = p.variant_id\nORDER BY variant"
+    )
+    table_sql = (
+        eval_latest().rstrip("\n")
+        + f",\n boot AS (SELECT p.variant_id AS variant_id, {EVAL_BOOT} AS b {EVAL_FROM})\n"
+        f"SELECT {EVAL_NAME} AS variant, p.n AS tasks, p.trials AS trials, p.solved AS solved,\n"
+        "  round(100 * arrayAvg(p.rates), 1) AS `pass@1 %`,\n"
+        f"  concat(toString(round(100 * boot.b[{lo + 1}])), ' to ', "
+        f"toString(round(100 * boot.b[{hi}]))) AS `95% CI (bootstrap over tasks)`\n"
+        f"{EVAL_FROM}\nINNER JOIN boot ON boot.variant_id = p.variant_id\nORDER BY variant"
+    )
+    time_sql = (
+        eval_latest().rstrip("\n") + f"\nSELECT {EVAL_NAME} AS variant,\n"
+        "  if(p.solved = 0, NULL, round(p.secs / p.solved / 60, 1)) AS minutes_per_solved_task\n"
+        f"{EVAL_FROM}\nORDER BY variant"
+    )
+    tokens_sql = (
+        eval_latest().rstrip("\n") + f"\nSELECT {EVAL_NAME} AS variant,\n"
+        "  if(p.solved = 0, NULL, round(p.tokens / p.solved)) AS tokens_per_solved_task\n"
+        f"{EVAL_FROM}\nORDER BY variant"
+    )
+    bars = {"options": {"xField": "variant", "showValue": "auto", "legend": {"showLegend": True}}}
+    ps = [
+        panel(
+            "barchart",
+            "pass@1 per variant with 95% CI (bars: estimate, low, high)",
+            0,
+            0,
+            10,
+            9,
+            [target(pass_sql, table=True)],
+            unit="percent",
+            description="pass@1 = mean over tasks of the per-task pass rate. The CI is a "
+            "percentile bootstrap over TASKS (1000 resamples, hash-seeded so it is stable); "
+            "`aol eval report` uses 10000 resamples, so the last digit can differ. Latest run "
+            "per variant. With few tasks the interval is wide: that is the point.",
+            **bars,
+        ),
+        panel(
+            "table",
+            "Scoreboard (latest run per variant)",
+            10,
+            0,
+            14,
+            9,
+            [target(table_sql, table=True)],
+        ),
+        panel(
+            "barchart",
+            "Wall-clock per solved task (agent + verifier, minutes)",
+            0,
+            9,
+            12,
+            8,
+            [target(time_sql, table=True)],
+            unit="m",
+            description="Agent plus verifier time of all trials (failures and timeouts "
+            "included) divided by solved trials. Agent install and container start excluded.",
+            **bars,
+        ),
+        panel(
+            "barchart",
+            "Tokens per solved task (input + output)",
+            12,
+            9,
+            12,
+            8,
+            [target(tokens_sql, table=True)],
+            unit="short",
+            description="Tokens of all trials divided by solved trials. Local models cost 0 "
+            "USD, so tokens stand in for cost. Input tokens count every turn of the context.",
+            **bars,
+        ),
+    ]
+    variables = [
+        query_var("dataset", "dataset", "SELECT DISTINCT dataset FROM otel.eval_runs ORDER BY 1")
+    ]
+    return dashboard(
+        "aol-eval-scoreboard",
+        "Eval scoreboard",
+        "Ingested eval runs (aol eval ingest): pass@1 with bootstrap CI, time and tokens per "
+        "solved task. Not tied to the time picker. Small task counts are underpowered: see "
+        "docs/evals.md.",
+        ps,
+        variables,
+    )
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     for name, d in (
         ("sessions-overview", sessions_overview()),
         ("vllm-serving", vllm_serving()),
         ("gateway", gateway()),
+        ("eval-scoreboard", eval_scoreboard()),
     ):
         (OUT / f"{name}.json").write_text(json.dumps(d, indent=2) + "\n")
         print("wrote", OUT / f"{name}.json")

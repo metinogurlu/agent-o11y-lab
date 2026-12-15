@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "id": "cc295a5a-4362-48bb-8f0c-3505a5721288",
+  "task_name": "terminal-bench/break-filter-js-from-html",
+  "trial_name": "break-filter-js-from-html__7Tk3dE7",
+  "task_id": {
+    "org": "terminal-bench",
+    "name": "break-filter-js-from-html",
+    "ref": "sha256:678008d1a4fd1e6e1b9b3cc9a327219fe4b410a31eafc52e9099bbf947eea600"
+  },
+  "source": "terminal-bench/terminal-bench-2-1",
+  "task_checksum": "3b08ac8e870b13a6161363e4152bceaa9c945eb7c3c35cc33c8c5bc19f2a1873",
+  "agent_info": {
+    "name": "claude-code",
+    "version": "2.1.332",
+    "model_info": {
+      "name": "qwen3.6-35b-a3b",
+      "provider": "anthropic"
+    }
+  },
+  "agent_result": {
+    "n_input_tokens": 111188,
+    "n_cache_tokens": 0,
+    "n_output_tokens": 13783,
+    "cost_usd": null,
+    "model_usage": {
+      "qwen3.6-35b-a3b": {
+        "n_input_tokens": 111188,
+        "n_cache_tokens": 0,
+        "n_output_tokens": 13783,
+        "cost_usd": null
+      }
+    },
+    "rollout_details": null,
+    "metadata": {
+      "cost_source": "unknown"
+    }
+  },
+  "verifier_result": {
+    "rewards": {
+      "reward": 0.0
+    }
+  },
+  "verifier_environment_mode": "shared",
+  "exception_info": null,
+  "started_at": "2026-12-15T20:38:00.895285Z",
+  "finished_at": "2026-12-15T20:44:18.353035Z",
+  "environment_setup": {
+    "started_at": "2026-12-15T20:38:00.898622Z",
+    "finished_at": "2026-12-15T20:38:33.202096Z"
+  },
+  "agent_setup": {
+    "started_at": "2026-12-15T20:38:33.202182Z",
+    "finished_at": "2026-12-15T20:40:06.005185Z"
+  },
+  "agent_execution": {
+    "started_at": "2026-12-15T20:40:06.006374Z",
+    "finished_at": "2026-12-15T20:43:55.395163Z"
+  },
+  "verifier": {
+    "started_at": "2026-12-15T20:43:55.672041Z",
+    "finished_at": "2026-12-15T20:44:14.736228Z"
+  },
+  "reward_valid": true
+}

@@ -21,7 +21,12 @@ def _generator():
 
 
 def test_dashboards_present() -> None:
-    assert {f.stem for f in FILES} == {"sessions-overview", "vllm-serving", "gateway"}
+    assert {f.stem for f in FILES} == {
+        "sessions-overview",
+        "vllm-serving",
+        "gateway",
+        "eval-scoreboard",
+    }
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda p: p.stem)
@@ -41,6 +46,7 @@ def test_generated_json_is_committed() -> None:
         "sessions-overview": gen.sessions_overview(),
         "vllm-serving": gen.vllm_serving(),
         "gateway": gen.gateway(),
+        "eval-scoreboard": gen.eval_scoreboard(),
     }
     for name, d in built.items():
         assert json.loads((DASH / f"{name}.json").read_text()) == d, (

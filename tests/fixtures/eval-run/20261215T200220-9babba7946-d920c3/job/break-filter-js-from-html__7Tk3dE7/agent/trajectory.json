@@ -1,0 +1,43 @@
+{
+ "schema_version": "ATIF-v1.7",
+ "session_id": "6eea752e-1d85-48cd-abdc-0f56f9b5eebf",
+ "agent": {
+  "name": "claude-code",
+  "version": "2.1.332",
+  "model_name": "qwen3.6-35b-a3b",
+  "extra": {
+   "cwds": [
+    "/app"
+   ],
+   "git_branches": [
+    "HEAD"
+   ]
+  }
+ },
+ "steps": [
+  {
+   "step_id": 1,
+   "timestamp": "2026-12-15T20:40:07.096Z",
+   "source": "user",
+   "message": "(trimmed)",
+   "extra": {
+    "is_sidechain": false
+   }
+  }
+ ],
+ "final_metrics": {
+  "total_prompt_tokens": 111188,
+  "total_completion_tokens": 13783,
+  "total_cached_tokens": 0,
+  "total_steps": 9,
+  "extra": {
+   "service_tiers": [
+    "standard"
+   ],
+   "total_cache_creation_input_tokens": 0,
+   "total_cache_read_input_tokens": 0,
+   "cost_source": "unknown",
+   "cost_from_cli_result": true
+  }
+ }
+}
