@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "id": "755d85b9-99c4-4dad-8f54-efb7da45d599",
+  "task_name": "terminal-bench/adaptive-rejection-sampler",
+  "trial_name": "adaptive-rejection-sampler__JRqo6AA",
+  "task_id": {
+    "org": "terminal-bench",
+    "name": "adaptive-rejection-sampler",
+    "ref": "sha256:bcaa2399985cd57666018025846289ab25e193ae0dd8fb7f0ffab2410c24d4de"
+  },
+  "source": "terminal-bench/terminal-bench-2-1",
+  "task_checksum": "a4726253ad23c3fc46b5cb9c3d21025874e367b18643a3920f636a1fa89e1207",
+  "agent_info": {
+    "name": "claude-code",
+    "version": "2.1.332",
+    "model_info": {
+      "name": "qwen3.6-35b-a3b",
+      "provider": "anthropic"
+    }
+  },
+  "agent_result": {
+    "n_input_tokens": 295105,
+    "n_cache_tokens": 0,
+    "n_output_tokens": 49483,
+    "cost_usd": null,
+    "model_usage": {
+      "qwen3.6-35b-a3b": {
+        "n_input_tokens": 295105,
+        "n_cache_tokens": 0,
+        "n_output_tokens": 49483,
+        "cost_usd": null
+      }
+    },
+    "rollout_details": null,
+    "metadata": null
+  },
+  "verifier_result": {
+    "rewards": {
+      "reward": 0.0
+    }
+  },
+  "verifier_environment_mode": "shared",
+  "exception_info": {
+    "exception_type": "AgentTimeoutError",
+    "exception_message": "Agent execution timed out after 900.0 seconds",
+    "exception_traceback": "(trimmed)",
+    "occurred_at": "2026-12-15T20:26:09.950944Z",
+    "policy": {
+      "should_retry": false,
+      "should_grade": true,
+      "has_valid_reward": true
+    }
+  },
+  "started_at": "2026-12-15T20:06:25.397983Z",
+  "finished_at": "2026-12-15T20:26:37.222777Z",
+  "environment_setup": {
+    "started_at": "2026-12-15T20:06:25.528923Z",
+    "finished_at": "2026-12-15T20:06:30.784485Z"
+  },
+  "agent_setup": {
+    "started_at": "2026-12-15T20:06:30.784589Z",
+    "finished_at": "2026-12-15T20:11:09.932027Z"
+  },
+  "agent_execution": {
+    "started_at": "2026-12-15T20:11:09.933505Z",
+    "finished_at": "2026-12-15T20:26:09.942801Z"
+  },
+  "verifier": {
+    "started_at": "2026-12-15T20:26:10.281230Z",
+    "finished_at": "2026-12-15T20:26:32.194847Z"
+  },
+  "reward_valid": true
+}

@@ -1,0 +1,49 @@
+{
+  "run_id": "20261215T200220-9babba7946-d920c3",
+  "created_at": "2026-12-15T20:02:20+00:00",
+  "config": {
+    "dataset": "bench@v1",
+    "dataset_hash": "sha256:1d958a9bb9314a6ac7f4672bd949b6c8a375de6c00d087042c653d12f2efe9c6",
+    "dataset_source": {
+      "registry": "harbor",
+      "dataset": "terminal-bench/terminal-bench-2-1",
+      "digest": "sha256:7d7bdc1cbedad549fc1140404bd4dc45e5fd0ea7c4186773687d177ad3a0699a",
+      "harbor_version": "0.28.0"
+    },
+    "tasks": [
+      "terminal-bench/adaptive-rejection-sampler",
+      "terminal-bench/break-filter-js-from-html",
+      "terminal-bench/build-cython-ext"
+    ],
+    "variant_id": "9babba7946",
+    "agent": {
+      "name": "claude-code",
+      "version": "2.1.332"
+    },
+    "model": "qwen3.6-35b-a3b",
+    "k": 1,
+    "harbor_version": "0.28.0"
+  },
+  "config_hash": "sha256:d920c3106b53888cba432dc8bf281b7004941c8551a78cffb4a32671a88d6045",
+  "variant": {
+    "id": "9babba7946",
+    "name": "local-35b-a3b",
+    "profile": "lab"
+  },
+  "git": {
+    "sha": "ad507d222e84ae3fca7c69e95a8274a6645485a4",
+    "dirty": false
+  },
+  "harbor": {
+    "version": "0.28.0",
+    "argv": [
+      "harbor",
+      "run",
+      "..."
+    ],
+    "job_dir": "job"
+  },
+  "status": "done",
+  "exit_code": 0,
+  "finished_at": "2026-12-15T20:44:19+00:00"
+}

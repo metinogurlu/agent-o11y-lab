@@ -9,7 +9,9 @@ import click
 from agent_o11y_lab import __version__
 from agent_o11y_lab.bench import format_table, run_bench
 from agent_o11y_lab.datasets import check as check_datasets
+from agent_o11y_lab.evalreport import build_report
 from agent_o11y_lab.evals import start_run
+from agent_o11y_lab.evalstore import ClickHouse, fetch_results, ingest
 from agent_o11y_lab.profiles import PROFILES, apply_code, status
 from agent_o11y_lab.serving import list_models, load_manifest, vllm_argv
 from agent_o11y_lab.variants import load_spec, resource_attributes, variant_id
@@ -156,3 +158,32 @@ def eval_run(dataset: str, variant: str, k: int, limit: int | None) -> None:
         raise click.ClickException(str(e)) from e
     click.echo(f"run {run_id}: harbor exit {code}; inspect with: harbor view runs/{run_id}")
     raise SystemExit(code)
+
+
+@eval_group.command("ingest")
+@click.argument("run_dir", type=click.Path(exists=True, file_okay=False, path_type=Path))
+def eval_ingest(run_dir: Path) -> None:
+    """Load runs/<run_id>/ into ClickHouse (safe to repeat: the run's rows are replaced)."""
+    try:
+        counts = ingest(ClickHouse.from_env(), run_dir)
+    except (FileNotFoundError, KeyError, ValueError, RuntimeError) as e:
+        raise click.ClickException(str(e)) from e
+    click.echo(f"ingested {run_dir.name}: " + ", ".join(f"{n} {t}" for t, n in counts.items()))
+
+
+@eval_group.command("report")
+@click.option("--dataset", help="Dataset ref, e.g. bench@v1 (default: every ingested dataset).")
+@click.option("--variants", help="Comma-separated variant names or ids; the first is the baseline.")
+def eval_report(dataset: str | None, variants: str | None) -> None:
+    """Compare variants: pass@1 with 95 % CI, pass@k, paired diffs, time and tokens per solved."""
+    names = [v.strip() for v in variants.split(",") if v.strip()] if variants else None
+    try:
+        rows, info = fetch_results(ClickHouse.from_env(), dataset, names)
+    except (FileNotFoundError, KeyError, ValueError, RuntimeError) as e:
+        raise click.ClickException(str(e)) from e
+    if not rows:
+        raise click.ClickException("no ingested results match (aol eval ingest <run_dir>)")
+    text, warnings = build_report(rows, info)
+    click.echo(text)
+    for w in warnings:
+        click.echo(f"warning: {w}", err=True)

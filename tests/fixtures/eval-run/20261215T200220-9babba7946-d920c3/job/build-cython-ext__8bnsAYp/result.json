@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "id": "c170e29a-58ca-4e47-8eab-ffa45796e4a6",
+  "task_name": "terminal-bench/build-cython-ext",
+  "trial_name": "build-cython-ext__8bnsAYp",
+  "task_id": {
+    "org": "terminal-bench",
+    "name": "build-cython-ext",
+    "ref": "sha256:35dc561790e73f13e59837828ac0863c0893edc6b71d42cf7d58656c843adf12"
+  },
+  "source": "terminal-bench/terminal-bench-2-1",
+  "task_checksum": "b7e605f001726583c03bcf62835408e03cd413ae917a3a982d6beb4a0f3a01d2",
+  "agent_info": {
+    "name": "claude-code",
+    "version": "2.1.332",
+    "model_info": {
+      "name": "qwen3.6-35b-a3b",
+      "provider": "anthropic"
+    }
+  },
+  "agent_result": {
+    "n_input_tokens": 2571427,
+    "n_cache_tokens": 0,
+    "n_output_tokens": 14397,
+    "cost_usd": null,
+    "model_usage": {
+      "qwen3.6-35b-a3b": {
+        "n_input_tokens": 2571427,
+        "n_cache_tokens": 0,
+        "n_output_tokens": 14397,
+        "cost_usd": null
+      }
+    },
+    "rollout_details": null,
+    "metadata": {
+      "cost_source": "unknown"
+    }
+  },
+  "verifier_result": {
+    "rewards": {
+      "reward": 1.0
+    }
+  },
+  "verifier_environment_mode": "shared",
+  "exception_info": null,
+  "started_at": "2026-12-15T20:26:37.258233Z",
+  "finished_at": "2026-12-15T20:38:00.869351Z",
+  "environment_setup": {
+    "started_at": "2026-12-15T20:26:37.262327Z",
+    "finished_at": "2026-12-15T20:27:05.111208Z"
+  },
+  "agent_setup": {
+    "started_at": "2026-12-15T20:27:05.117621Z",
+    "finished_at": "2026-12-15T20:28:35.779265Z"
+  },
+  "agent_execution": {
+    "started_at": "2026-12-15T20:28:35.779687Z",
+    "finished_at": "2026-12-15T20:37:51.999302Z"
+  },
+  "verifier": {
+    "started_at": "2026-12-15T20:37:52.312874Z",
+    "finished_at": "2026-12-15T20:37:57.169751Z"
+  },
+  "reward_valid": true
+}
