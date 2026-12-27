@@ -62,7 +62,10 @@ def config_hash(config: dict) -> str:
 def lab_env(model: str, vid: str, profile: Path = PROFILE) -> dict[str, str]:
     """Environment produced by sourcing the lab profile for `model` (holds the gateway token)."""
     script = f'set -a; source "{profile}"; set +a; env -0'
-    seed = {**os.environ, "LAB_MODEL": model, "VARIANT_ID": vid}
+    # Drop the caller's variables with forwarded prefixes (e.g. from a Claude Code session):
+    # only what the profile itself sets may reach the task containers.
+    seed = {k: v for k, v in os.environ.items() if not k.startswith(FORWARD_PREFIXES)}
+    seed |= {"LAB_MODEL": model, "VARIANT_ID": vid}
     proc = subprocess.run(["bash", "-c", script], capture_output=True, env=seed)
     if proc.returncode != 0:
         raise RuntimeError(proc.stderr.decode().strip() or "lab profile failed")
