@@ -79,10 +79,49 @@ inside every container and costs 1.5 to 5 minutes (the first includes pulling th
 27B was not run; its decode is about 4x slower (see [benchmarks.md](benchmarks.md)), so expect
 longer agent phases and more timeouts.
 
+## Results: bench@v1, both local models (2026-12-26 to 28)
+
+One trial per task (`k=1`), M5 Pro 48 GB, one task at a time. Runs
+`20261226T172421-9babba7946-eff6c1` (35B, 9 h) and `20261227T210557-fb81bd0271-17444d` (27B,
+12 h 40 min).
+
+```text
+dataset bench@v1
+variant        tasks  pass@1 [95% CI]  pass@k   solved  vs local-27b (paired)    time/solved  tokens/solved  cost/solved
+-------------  -----  ---------------  -------  ------  -----------------------  -----------  -------------  -----------
+local-27b      40     25% [12%, 40%]   - (k=1)  10/40   baseline                 64.6 min     800k           0 (local)
+local-35b-a3b  40     35% [20%, 50%]   - (k=1)  14/40   +10 pts [-8%, 28%] n=40  30.1 min     2294k          0 (local)
+```
+
+| | 35B-A3B | 27B |
+|---|---|---|
+| Solved: easy (4) / medium (29) / hard (7) | 2 / 11 / 1 | 0 / 9 / 1 |
+| Solved within the time limit | 13 | 7 |
+| Solved, but hit the time limit | 1 | 3 |
+| Unsolved, hit the time limit | 14 | 30 |
+| Unsolved, finished | 10 | 0 |
+| Unsolved, output token limit | 2 | 0 |
+| Tokens in / out, all trials | 31.1M / 1.06M | 7.6M / 0.42M |
+
+How to read it:
+
+- **The difference is not established.** The paired interval (-8 to +28 points) includes 0. Both
+  solved 6 tasks, only the 35B solved 8, only the 27B solved 4.
+- **The 27B result is mostly speed.** It hit the agent time limit on 33 of 40 tasks. Scores are for
+  this model on this laptop with emulated `amd64` images, not for the model alone.
+- **One trial per task.** Which tasks a model solves may change on a rerun; `k=3` (RFC) would take
+  about three times as long.
+- **The two runs did not have identical agent environments.** The 35B run also forwarded the
+  launching Claude Code session's `CLAUDE_CODE_*` variables into the containers; this was fixed
+  before the 27B run (only variables set by `profiles/lab.env` are forwarded now). Model settings
+  came from the profile in both, but any effect of the extra variables was not measured.
+
+All 40 tasks started on the arm64 Mac.
+
 ## Caveats
 
 - Task images are `linux/amd64` only and run emulated on the arm64 Mac; they are slower than on
-  native hardware, and only tasks listed in the timings above are known to start.
+  native hardware.
 - Containers need internet (Claude Code install, task setup).
 - Harbor sets `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`; telemetry still reaches the Collector.
 - `harbor view` was checked to start and list jobs (HTTP 200 on `/` and `/api/jobs`) on a one-task
@@ -135,5 +174,4 @@ instead of random), so its last digit can differ from the CLI.
 
 ![Eval scoreboard, 3-task sample](img/eval-scoreboard.png)
 
-The two-variant comparison on the full bench@v1 is still to run; this epic built the pipeline and
-checked it on the sample run only.
+The full two-model results are in [Results](#results-benchv1-both-local-models-2026-12-26-to-28).
